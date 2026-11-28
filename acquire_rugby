@@ -3,7 +3,7 @@
 
 Preview-first. Uses releases already indexed and matched in Atlas;
 --apply downloads/compares at most --max-candidates per due episode and
-canonically files the winner, without replacing published media.
+canonically files the winner, or safely upgrades a verified published MKV.
 run_rugby orchestrates optional discovery, indexing and matching.
 
 Shared CLI filters --season/--year, --round, --episode, --limit,
@@ -25,6 +25,7 @@ from orchestration.acquire import SOURCES, host_name, planning_rows
 from matchers.pwr import SERIES_ID
 from orchestration.source_registry import RUGBY_SERIES, sources_for
 from selection.quality import select_episode
+from filing.upgrade import compare_and_upgrade
 from orchestration.locks import LockBusy, episode_lock
 
 
@@ -91,11 +92,13 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
             info["due"] += counts["due"]
         # ISO timestamps are timezone-aware; use actual kickoff, not a
         # series' newest fixture. ID breaks simultaneous-kickoff ties.
-        rows.sort(key=lambda row: (dt.datetime.fromisoformat(row["scheduled"]),
+        rows.sort(key=lambda row: (row["action"] != "upgrade",
+                                   dt.datetime.fromisoformat(row["scheduled"]),
                                    row["episode_id"]), reverse=True)
         actionable = [r for r in rows if r["action"] != "skip"]
         count = 0
-        totals = {"filed": 0, "downloaded": 0, "failed": 0, "skipped_on_apply": 0}
+        totals = {"filed": 0, "downloaded": 0, "failed": 0, "skipped_on_apply": 0,
+                  "upgraded": 0, "not_better": 0}
         for row in rows:
             if row["action"] == "skip":
                 if show_skipped:
@@ -134,7 +137,7 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
                     count += 1
                     try:
                         downloads = (
-                            row["downloads"] if row["action"] == "download_candidates_then_file"
+                            row["downloads"] if row["action"] in ("upgrade", "download_candidates_then_file")
                             else [{"source_uri": row["source_uri"], "incoming": row["incoming"]}]
                             if row["action"] == "download_then_file" else []
                         )
@@ -161,6 +164,14 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
                         if incomplete:
                             # Do not file based on only some of the remote candidates.
                             break
+                        if row["action"] == "upgrade":
+                            result = compare_and_upgrade(
+                                database, row, hostname=hostname, sports_root=sports_root,
+                                incoming_root=incoming_root, ffprobe=ffprobe)
+                            totals[result["status"]] += 1
+                            print(json.dumps(dict(row, mode="apply", **result),
+                                             sort_keys=True), file=stream)
+                            continue
                         if downloads:
                             # Re-read all media candidates after downloads and rank
                             # their actual sizes/FPS rather than expected source quality.

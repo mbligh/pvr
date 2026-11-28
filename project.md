@@ -48,3 +48,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - F1 and rugby acquisition default to zero extra age delay. F1 uses scheduled session end, and direct rugby acquisition uses kickoff; runner discovery/missing-event demand still uses expected completion. Optional positive age overrides and retry cooldowns remain supported.
 
 - The common `download_release` emits one flushed stderr start notice after locking, validation and Atlas job creation. `run_f1` and `run_rugby` relay acquisition stderr immediately, preserving the existing captured stdout/results and summary parsing; no progress bars or additional provider calls.
+
+- Rugby acquisition now prioritizes missing recordings then bounded quality upgrades of verified canonical MKVs, including historical indexed alternatives. The strict existing FPS-tier/size policy keeps ties, compares actual verified media, records comparisons in Atlas, and uses hidden original/stage recovery paths and conditional inventory updates. The runner checks upgrades even when no fixtures are missing. F1 and ordinary no-overwrite filing remain unchanged.

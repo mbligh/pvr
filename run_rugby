@@ -93,11 +93,8 @@ def run(*, apply=False, skip_discovery=False, force_discovery=False, series=None
     def run_acquisitions(missing, *, apply):
         # One acquisition worker builds a globally newest-first fixture
         # queue. Per-series runs use the same worker with a narrower scope.
-        if not any(event["series_id"] in RUGBY_SERIES
-                   and any(source in sources_for(event["series_id"])
-                           for source in sources)
-                   for event in missing):
-            return 0
+        # Installed episodes may have newly indexed alternatives even if
+        # no fixture is missing.
         args = ["--limit", limit,
                 "--max-candidates", max_candidates,
                 "--sports-root", sports_root, "--incoming-root", incoming_root,
@@ -251,7 +248,7 @@ def run(*, apply=False, skip_discovery=False, force_discovery=False, series=None
                 print("Rugby run: Discovery failed for "
                       + ", ".join(discovery_failures)
                       + "; continuing with indexed releases", file=error)
-            acquisition_status = run_acquisitions(missing, apply=apply) if missing else 0
+            acquisition_status = run_acquisitions(missing, apply=apply)
             return acquisition_status or (1 if discovery_failures else 0)
 
     # Never hold an indexer lock while acquisition is running.

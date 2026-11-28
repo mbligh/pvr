@@ -380,11 +380,11 @@ class RugbyRunTests(unittest.TestCase):
              self.db.indexer_poll_state.update_one.call_args_list],
             ["youtube", "rugbypass"])
 
-    def test_no_missing_and_all_sources_fresh_exits_without_work(self):
+    def test_no_missing_still_checks_for_indexed_upgrades(self):
         self.missing = []
         self.due_by_source = dict.fromkeys(("bbc", "youtube", "rugbypass"), False)
         self.assertEqual(self.invoke(apply=True), 0)
-        self.assertEqual(self.calls, [])
+        self.assertEqual([Path(x[0][1]).name for x in self.calls], ["acquire_rugby"])
         self.db.indexer_poll_state.update_one.assert_not_called()
 
     def test_daily_fallback_runs_indexers_without_missing_fixtures(self):
@@ -392,7 +392,7 @@ class RugbyRunTests(unittest.TestCase):
         self.assertEqual(self.invoke(apply=True), 0)
         self.assertEqual(
             [Path(x[0][1]).name for x in self.calls],
-            ["refresh_releases", "refresh_releases", "refresh_releases"])
+            ["refresh_releases", "refresh_releases", "refresh_releases", "acquire_rugby"])
         self.assertEqual(self.db.indexer_poll_state.update_one.call_count, 3)
 
     def test_all_series_acquires_in_one_globally_budgeted_worker(self):

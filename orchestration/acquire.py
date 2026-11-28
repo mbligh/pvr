@@ -16,6 +16,7 @@ from orchestration.source_registry import RUGBY_SOURCES, RUGBY_SERIES, sources_f
 from matchers.pwr import SERIES_ID
 from matchers.rugbypass import SERIES as INTERNATIONAL_SERIES
 from selection.quality import evaluate_file, select
+from filing.upgrade import plan_upgrade
 
 SOURCES = RUGBY_SOURCES
 SOURCE_ORDER = {name: i for i, name in enumerate(SOURCES)}
@@ -189,10 +190,14 @@ def planning_rows(database, *, sports_root="/data/sports",
         except (ValueError, KeyError) as exc:
             skip("invalid_canonical_metadata", detail=str(exc))
             continue
-        if os.path.lexists(destination) or os.path.lexists(nfo):
-            skip("canonical_destination_exists", destination=str(destination))
-            continue
         existing = files_by_episode.get(eid, [])
+        if os.path.lexists(destination) or os.path.lexists(nfo):
+            rows.append(plan_upgrade(
+                base, destination, nfo, existing, by_episode.get(eid, []),
+                recent_jobs, incoming_root, max_candidates,
+                validate_release=validate_release, incoming_path=incoming_path,
+                source_order=SOURCE_ORDER))
+            continue
         published = local_published(existing, sports_root)
         if published:
             skip("already_published", path=published)

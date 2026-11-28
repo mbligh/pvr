@@ -352,3 +352,7 @@ and age-grade titles are excluded. The existing Rugby24 downloader is reused.
 ./match_sixnations
 ./run_rugby --series Rugby_Mens_6N --source rugby24 --apply
 ```
+
+## Automatic rugby upgrades
+
+The shared acquisition queue prioritizes missing fixtures, then checks installed canonical MKVs (including historical fixtures in the existing 2025+ scope) for previously uncompared indexed releases. The incumbent consumes one candidate slot. Candidates are downloaded and verified using existing provider locks and quality rules; ties keep the original. Rejected files remain in incoming with comparison metadata so they are not repeatedly downloaded. A hidden same-directory original and staged verified replacement protect the canonical video; the NFO is unchanged. Atlas upgrade jobs record comparisons and original provenance. A failed or interrupted swap retains recovery copies and blocks further upgrades of that episode pending manual reconciliation. Noncanonical, ambiguous or unverified library files are not automatically replaced. F1 is unchanged.
