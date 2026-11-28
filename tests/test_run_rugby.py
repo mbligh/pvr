@@ -176,10 +176,13 @@ class RugbyRunTests(unittest.TestCase):
         self.missing = []
         def failed(cmd, **kwargs):
             self.calls.append((cmd, kwargs))
-            return Result(code=7)
+            if Path(cmd[1]).name == "refresh_releases":
+                return Result(code=7)
+            return Result(stderr='{"planned": 0}\n')
         self.execute = failed
         self.assertEqual(self.invoke(apply=True, sources=["rugbypass"]), 1)
-        self.assertEqual([Path(x[0][1]).name for x in self.calls], ["refresh_releases"])
+        self.assertEqual([Path(x[0][1]).name for x in self.calls],
+                         ["refresh_releases", "acquire_rugby"])
 
     def test_acquisition_exit_status_takes_precedence_over_discovery_failure(self):
         def failed(cmd, **kwargs):
