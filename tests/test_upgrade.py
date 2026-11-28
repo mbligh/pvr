@@ -1,0 +1,100 @@
+"""Offline upgrade policy, replacement and failure recovery."""
+import pathlib
+import tempfile
+import unittest
+from unittest.mock import MagicMock
+
+from filing.upgrade import compare_and_upgrade, plan_upgrade, recovery_paths
+from orchestration.acquire import incoming_path, validate_release, SOURCE_ORDER
+
+
+class UpgradeTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = pathlib.Path(tmp.name)
+        self.sports = self.root / "sports"
+        self.incoming = self.root / "incoming"
+        self.incoming.mkdir()
+        self.target = self.sports / "Rugby_Mens_6N/Season_2026/Rugby_Mens_6N-s2026e301-England_v_Ireland.mkv"
+        self.target.parent.mkdir(parents=True)
+        self.nfo = self.target.with_suffix(".nfo")
+        self.nfo.write_text("existing sidecar")
+        self.episode = {"_id": "fixture", "series_id": "Rugby_Mens_6N",
+                        "season": 2026, "episode": 301,
+                        "nfo_path": str(self.nfo.relative_to(self.sports)),
+                        "nfo": "<episodedetails><showtitle>Rugby Mens 6N</showtitle><season>2026</season><episode>301</episode></episodedetails>"}
+        self.release = {"_id": "rugby24:england-ireland", "source": "rugby24"}
+        self.source = incoming_path(self.incoming, self.release)
+        self.old = self.record(self.target, b"original media", 25)
+        self.new = self.record(self.source, b"new", 50, self.release["_id"])
+        self.db = MagicMock()
+        self.db.episodes.find_one.return_value = self.episode
+        self.db.files.find.return_value = [self.old, self.new]
+        self.db.files.update_one.return_value.matched_count = 1
+        self.db.files.replace_one.return_value.matched_count = 1
+        self.db.jobs.update_one.return_value.matched_count = 1
+
+    def record(self, path, data, fps, uri=None):
+        path.write_bytes(data)
+        st = path.stat()
+        return {"_id": "slagg:" + str(path), "path": str(path), "host": "slagg",
+                "episode_id": "fixture", "release_uri": uri,
+                "size_bytes": st.st_size, "mtime_ns": st.st_mtime_ns,
+                "media": {"duration_seconds": 7200, "video": {"height": 1080, "fps": fps}}}
+
+    def plan(self, records=None, recent=None, budget=3):
+        return plan_upgrade({"episode_id": "fixture"}, self.target, self.nfo,
+                            [self.old, self.new] if records is None else records,
+                            [self.release], recent or set(), self.incoming, budget,
+                            validate_release=validate_release, incoming_path=incoming_path,
+                            source_order=SOURCE_ORDER)
+
+    def execute(self, row=None):
+        return compare_and_upgrade(self.db, row or self.plan(), hostname="slagg",
+                                   sports_root=self.sports, incoming_root=self.incoming,
+                                   probe=lambda *a, **kw: self.new["media"])
+
+    def test_unseen_release_planned_once_and_cooldown_respected(self):
+        self.source.unlink()
+        result = self.plan([self.old])
+        self.assertEqual(result["action"], "upgrade")
+        self.assertEqual(result["downloads"][0]["source_uri"], self.release["_id"])
+        self.assertEqual(self.plan([self.old], recent={self.release["_id"]})["action"], "skip")
+        self.assertEqual(self.plan([self.old], budget=1)["action"], "skip")
+
+    def test_higher_fps_wins_even_if_smaller(self):
+        self.assertEqual(self.execute()["status"], "upgraded")
+        self.assertEqual(self.target.read_bytes(), b"new")
+        self.assertEqual(self.nfo.read_text(), "existing sidecar")
+        self.assertFalse(self.source.exists())
+        self.assertFalse(any(p.exists() for p in recovery_paths(self.target)))
+        new = self.db.files.replace_one.call_args.args[1]
+        self.assertEqual(new["release_uri"], self.release["_id"])
+        self.assertEqual(new["media"]["video"]["fps"], 50)
+
+    def test_inferior_candidate_keeps_original_and_is_not_reconsidered(self):
+        self.new["media"]["video"]["fps"] = 25
+        self.assertEqual(self.execute()["status"], "not_better")
+        self.assertEqual(self.target.read_bytes(), b"original media")
+        self.assertTrue(self.source.exists())
+        self.db.files.replace_one.assert_not_called()
+        self.new["upgrade_compared_at"] = True
+        self.assertEqual(self.plan()["reason"], "no_uncompared_upgrade")
+
+    def test_failed_atlas_commit_retains_both_copies(self):
+        self.db.files.replace_one.side_effect = RuntimeError("Atlas unavailable")
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        backup, stage = recovery_paths(self.target)
+        self.assertEqual(backup.read_bytes(), b"original media")
+        self.assertEqual(self.source.read_bytes(), b"new")
+        self.assertEqual(self.plan()["reason"], "upgrade_requires_reconciliation")
+
+    def test_unverified_target_cannot_be_replaced(self):
+        self.target.write_bytes(b"changed")
+        self.assertEqual(self.plan()["reason"], "unverified_incumbent")
+
+
+if __name__ == "__main__":
+    unittest.main()
