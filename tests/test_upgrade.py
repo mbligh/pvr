@@ -91,6 +91,29 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(self.source.read_bytes(), b"new")
         self.assertEqual(self.plan()["reason"], "upgrade_requires_reconciliation")
 
+    def test_f1_commentary_upgrade_uses_short_session_threshold(self):
+        self.episode.update(series_id="Formula_1", season=2026, episode=301,
+                            duration=1800,
+                            nfo="<episodedetails><showtitle>Formula 1</showtitle><season>2026</season><episode>301</episode></episodedetails>")
+        self.target = self.sports / "Formula_1/Season_2026/Formula_1-s2026e301-Qualifying.mkv"
+        self.target.parent.mkdir(parents=True)
+        self.nfo = self.target.with_suffix(".nfo")
+        self.nfo.write_text(self.episode["nfo"])
+        self.episode["nfo_path"] = str(self.nfo.relative_to(self.sports))
+        self.old = self.record(self.target, b"original media", 50, "reddit-teletz:old12345")
+        self.new = self.record(self.source, b"new", 25, "reddit-teletz:new12345")
+        for r in (self.old, self.new):
+            r["media"]["duration_seconds"] = 1800
+        self.db.files.find.return_value = [self.old, self.new]
+        self.db.releases.find.return_value = [
+            {"_id": self.old["release_uri"], "metadata": {"commentary": "f1tv"}},
+            {"_id": self.new["release_uri"], "metadata": {"commentary": "sky"}}]
+        row = {"episode_id": "fixture", "destination": str(self.target),
+               "incumbent_file_id": self.old["_id"],
+               "candidate_file_ids": [self.new["_id"]], "downloads": []}
+        self.assertEqual(self.execute(row)["status"], "upgraded")
+        self.assertEqual(self.target.read_bytes(), b"new")
+
     def test_unverified_target_cannot_be_replaced(self):
         self.target.write_bytes(b"changed")
         self.assertEqual(self.plan()["reason"], "unverified_incumbent")

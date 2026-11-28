@@ -266,6 +266,49 @@ class F1AcquisitionTests(unittest.TestCase):
         self.assertEqual(self.run_worker(apply=True)["planned"], 0)
         self.assertEqual(self.calls, [])
 
+    def install_commentary(self, release):
+        target = self.sports / EPISODE["nfo_path"].replace(".nfo", ".mkv")
+        target.parent.mkdir(parents=True)
+        target.write_bytes(b"incumbent")
+        target.with_suffix(".nfo").write_text(EPISODE["nfo"])
+        self.db.files.rows.append({
+            "_id": "slagg:" + str(target), "host": "slagg",
+            "path": str(target), "episode_id": EPISODE["_id"],
+            "release_uri": release["_id"], "size_bytes": target.stat().st_size,
+            "mtime_ns": target.stat().st_mtime_ns, "media": MEDIA})
+        return target
+
+    def test_f1tv_is_upgraded_to_sky_or_multi_but_never_same_tier(self):
+        f1tv = dict(RELEASES[1], _id="reddit-teletz:20261121f1tv1234",
+                    uri="reddit-teletz:20261121f1tv1234",
+                    metadata={"commentary": "f1tv", "height": 1080,
+                              "url": "https://www.transfernow.net/dl/20261121f1tv1234"})
+        self.db.releases.rows.append(f1tv)
+        self.install_commentary(f1tv)
+        row = self.plans()[0][0]
+        self.assertEqual(row["action"], "upgrade")
+        self.assertEqual([c["preference"] for c in row["candidates"]], [0, 1])
+
+    def test_sky_incumbent_is_never_downgraded(self):
+        self.install_commentary(RELEASES[0])
+        self.assertEqual(self.plans()[0][0]["reason"], "already_best_commentary")
+
+    def test_multi_incumbent_downloads_only_sky_and_uses_replacement(self):
+        self.install_commentary(RELEASES[1])
+        self.assertEqual([c["preference"] for c in self.plans()[0][0]["candidates"]], [0])
+        def alternate(db, uri, path, **kwargs):
+            self.assertTrue(kwargs["allow_existing_episode"])
+            return self.download(db, uri, path, **kwargs)
+        with patch.object(worker, "compare_and_upgrade",
+                          return_value={"status": "upgraded", "job_id": "upgrade"}) as replace:
+            result = self.run_worker(apply=True, downloader=alternate)
+        self.assertEqual((result["upgraded"], result["downloaded"], result["filed"]), (1, 1, 0))
+        self.assertEqual(replace.call_args.args[1]["downloads"][0]["source_uri"], RELEASES[0]["_id"])
+
+    def test_unknown_incumbent_is_not_assumed_to_be_worse(self):
+        self.install_commentary({"_id": None})
+        self.assertEqual(self.plans()[0][0]["reason"], "unknown_incumbent_commentary")
+
     def test_existing_registered_incoming_video_is_filed_without_download(self):
         source = self.incoming / "preexisting.mkv"
         source.write_bytes(b"known")
