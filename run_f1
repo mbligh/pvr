@@ -103,14 +103,8 @@ def run(*, apply=False, pages=3, year=2026, limit=1,
                     print(json.dumps({"type": "indexer_busy",
                                       "source": "reddit-teletz"}), file=output)
 
-            # No finished, missing episodes: no acquisition worker necessary.
-            recent_missing = any(
-                (polling.aware(now) or dt.datetime.now(dt.timezone.utc)) -
-                event["finished"] <= dt.timedelta(hours=recent_hours)
-                for event in missing
-            )
-            if not recent_missing:
-                return 0
+            # Installed recent sessions can have newly indexed Sky alternatives.
+            # Run the bounded acquisition planner even when nothing is missing.
             result = invoke("acquire_f1", *args, *(["--apply"] if apply else []))
             return result.returncode
 

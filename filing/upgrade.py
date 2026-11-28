@@ -12,6 +12,8 @@ from filing.publish import (_copy_and_publish, ensure_unchanged, prepare_directo
                             stat_identity, canonical_paths, validate_nfo)
 from inventory.scan import probe_video
 from selection.quality import evaluate_file
+from selection.f1_files import minimum_duration
+from selection.f1_releases import classification
 
 
 def recovery_paths(target):
@@ -115,20 +117,43 @@ def compare_and_upgrade(db, row, *, hostname, sports_root, incoming_root,
     if any(i not in records for i in ids):
         raise ValueError("Upgrade candidate missing from inventory")
     old = records[ids[0]]
-    if old.get("path") != str(target) or not verified_incumbent(old):
+    f1 = episode.get("series_id") == "Formula_1"
+    # Commentary is authoritative only when linked to an indexed release.
+    uris = [r["release_uri"] for r in records.values() if r.get("release_uri")]
+    releases = {r["_id"]: r for r in db.releases.find({
+        "_id": {"$in": uris}, "episode_id": eid, "source": "reddit-teletz"
+    })} if f1 and uris else {}
+    def evaluate(record):
+        if not f1:
+            return evaluate_file(record)
+        result = evaluate_file(record, min_duration_seconds=minimum_duration(episode))
+        release = releases.get(record.get("release_uri"))
+        result["preference"] = classification(release["metadata"]) if (
+            release and isinstance(release.get("metadata"), dict)) else 4
+        return result
+
+    def score(item):
+        if f1:
+            # Strict commentary improvement only. Same tier is never an upgrade.
+            return -item["preference"] if item["eligible"] and item["preference"] < 4 else -5
+        return rank(item)
+
+    old_quality = evaluate(old)
+    if (old.get("path") != str(target) or
+            (f1 and (not old_quality["eligible"] or old_quality["preference"] == 4)) or
+            (not f1 and not verified_incumbent(old))):
         raise ValueError("Incumbent cannot be verified")
-    old_quality = evaluate_file(old)
     old_identity = stat_identity(target)
     candidates = [records[i] for i in dict.fromkeys(ids[1:])]
     for r in candidates:
         if (Path(r["path"]).parent != Path(incoming_root) or
                 Path(r["path"]).suffix != ".mkv" or r.get("file_state") == "moved"):
             raise ValueError("Unsafe upgrade candidate")
-    measured = [(r, evaluate_file(r)) for r in candidates]
+    measured = [(r, evaluate(r)) for r in candidates]
     if any(q.get("reason") in ("not_found", "inventory_changed", "not_regular_video")
            for _, q in measured):
         raise ValueError("Candidate changed; re-inventory before comparison")
-    winner, quality = max(measured, key=lambda pair: rank(pair[1]))
+    winner, quality = max(measured, key=lambda pair: score(pair[1]))
     now = dt.datetime.now(dt.timezone.utc)
     job_id = uuid.uuid4().hex
     db.jobs.insert_one({"_id": job_id, "type": "upgrade", "status": "running",
@@ -137,7 +162,7 @@ def compare_and_upgrade(db, row, *, hostname, sports_root, incoming_root,
                          "quality": q} for r, q in measured],
         "backup": str(backup), "stage": str(stage), "candidate": winner["_id"]})
     try:
-        if rank(quality) <= rank(old_quality):
+        if score(quality) <= score(old_quality):
             for r in candidates:
                 _mark_compared(db, r, now, "not_better")
             outcome = "not_better"
@@ -148,9 +173,11 @@ def compare_and_upgrade(db, row, *, hostname, sports_root, incoming_root,
             _copy_and_publish(source, stage, source_identity)
             media = probe(stage, binary=ffprobe)
             staged = stat_identity(stage)
-            staged_quality = evaluate_file({"path": str(stage), "size_bytes": staged[2],
-                                           "mtime_ns": staged[3], "media": media})
-            if rank(staged_quality) != rank(quality) or rank(staged_quality) <= rank(old_quality):
+            staged_quality = evaluate({"path": str(stage), "size_bytes": staged[2],
+                                       "mtime_ns": staged[3], "media": media,
+                                       "release_uri": winner.get("release_uri")})
+            if (not staged_quality["eligible"] or score(staged_quality) != score(quality)
+                    or score(staged_quality) <= score(old_quality)):
                 raise ValueError("Staged upgrade quality differs from inventory")
             _copy_and_publish(target, backup, old_identity)
             ensure_unchanged(target, old_identity)

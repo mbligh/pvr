@@ -39,7 +39,7 @@ Defaults: --limit 1 (at most one successfully filed session),
 --min-age-hours 0 (no added wait after the scheduled session end),
 --retry-after-hours 6 and --unavailable-recheck-hours 24.
 Unknown session-end times, future and cancelled events are excluded.
-Missing releases and sessions with existing recordings are skipped.
+Sessions with no eligible releases are skipped. Installed canonical MKVs may be upgraded to strictly preferred commentary.
 
 ## Selection and fallback
 
@@ -59,7 +59,7 @@ F1TV and other commentary. The worker checks links in preference order.
 - Download/remux/file failures never fall back to a different source. The
   interrupted transfer and Atlas job history remain available for retry or
   reconciliation. Registered incoming recordings are filed before new
-  downloads. A published file prevents reacquisition or overwrites.
+  downloads. A published file permits only a strictly preferred commentary upgrade.
 
 Check results live in pvr.releases.availability_check (status, checked_at,
 and limited diagnostics). This is an operational field, separate from the
@@ -94,6 +94,12 @@ See the per-run summaries with:
     tail -100 ~/.log/pvr-f1
 
 Import the official Formula 1 episode schedule separately each year;
-this runner indexes releases, not new episodes. It never upgrades an
-existing published recording automatically. Use the --backfill option
-manually for older events beyond the five-day cron window.
+this runner indexes releases, not new episodes. Automatic commentary upgrades
+use the same five-day window, with missing sessions prioritized. Use --backfill
+manually for older events. Unknown incumbent commentary is not guessed.
+Only strictly better commentary (dedicated Sky > MULTi with Sky > F1TV >
+other) triggers replacement; same-tier alternatives are ignored. Verified
+media must pass the F1 duration/resolution/FPS checks. The original is
+retained until safe replacement and Atlas registration, using the shared
+upgrade journal and recovery paths. The limit counts successful filings,
+upgrades and rejected comparisons; availability and retry budgets remain.

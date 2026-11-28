@@ -20,6 +20,7 @@ from pathlib import Path
 import sys
 
 from orchestration.acquire import host_name
+from filing.upgrade import compare_and_upgrade
 from orchestration.f1_acquire import rows
 from orchestration.f1_checks import cached_status, check_release
 from orchestration.locks import LockBusy, episode_lock
@@ -89,7 +90,7 @@ def run(database, *, apply=False, year=2026, round_no=None, episode_number=None,
         by_uri = {r["_id"]: r for r in checked}
         counters = {"planned": 0, "downloaded": 0, "filed": 0,
                     "checked": 0, "fallbacks": 0, "unavailable": 0,
-                    "deferred": 0, "failed": 0}
+                    "deferred": 0, "failed": 0, "upgraded": 0, "not_better": 0}
         for plan in plans:
             if plan["action"] == "skip":
                 if show_skipped:
@@ -119,11 +120,23 @@ def run(database, *, apply=False, year=2026, round_no=None, episode_number=None,
                         continue
                     plan = latest
                     # Limit actual acquisitions, not unavailable-only checks.
-                    if counters["filed"] >= limit:
+                    if counters["filed"] + counters["upgraded"] + counters["not_better"] >= limit:
                         break
-                    if plan["action"] == "download_then_file" and counters["checked"] >= max_checks:
+                    if plan["action"] in ("download_then_file", "upgrade") and counters["checked"] >= max_checks:
                         break
                     counters["planned"] += 1
+                    if plan["action"] == "upgrade_local":
+                        try:
+                            result = compare_and_upgrade(
+                                database, plan, hostname=hostname, sports_root=sports_root,
+                                incoming_root=incoming_root, ffprobe=ffprobe)
+                            counters[result["status"]] += 1
+                            emit(dict(plan, mode="apply", **result))
+                        except Exception as exc:
+                            counters["failed"] += 1
+                            emit(dict(plan, mode="apply", status="failed", error=str(exc)[:500]))
+                            break
+                        continue
                     if plan["action"] == "file":
                         try:
                             result = filer(
@@ -197,10 +210,20 @@ def run(database, *, apply=False, year=2026, round_no=None, episode_number=None,
                             downloaded = downloader(
                                 database, uri, candidate["incoming"], apply=True,
                                 hostname=hostname, ffprobe=ffprobe, ffmpeg=ffmpeg,
-                                output=io.StringIO())
+                                output=io.StringIO(),
+                                **({"allow_existing_episode": True} if plan["action"] == "upgrade" else {}))
                             if downloaded["status"] != "downloaded":
                                 raise RuntimeError("Download refused: " + downloaded["status"])
                             counters["downloaded"] += 1
+                            if plan["action"] == "upgrade":
+                                result = compare_and_upgrade(
+                                    database, dict(plan, downloads=[candidate]),
+                                    hostname=hostname, sports_root=sports_root,
+                                    incoming_root=incoming_root, ffprobe=ffprobe)
+                                status = result["status"]
+                                counters[status] += 1
+                                emit(dict(plan, mode="apply", source_uri=uri, **result))
+                                break
                             filed = filer(
                                 database, candidate["incoming"], apply=True,
                                 sports_root=sports_root, hostname=hostname, ffprobe=ffprobe,

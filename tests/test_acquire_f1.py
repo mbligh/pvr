@@ -489,7 +489,7 @@ class F1RunWrapperTests(unittest.TestCase):
             self.assertEqual(runner.run(apply=True, incoming_root=self.path,
                                         poll_db=self.db, execute=self.fake), 0)
         self.assertEqual([Path(c[0][1]).name for c in self.calls],
-                         ["reddit_teletz", "import_teletz"])
+                         ["reddit_teletz", "import_teletz", "acquire_f1"])
 
     def test_run_f1_cli_has_matching_preview_and_year_aliases(self):
         result = subprocess.run([sys.executable, str(ROOT / "run_f1"), "--help"],

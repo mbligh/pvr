@@ -1,16 +1,75 @@
 """Read-only Formula 1 acquisition planning from Atlas and local inventory."""
 import datetime as dt
 import os
+import re
 from pathlib import Path
 
 from filing.publish import canonical_paths, validate_nfo
 from orchestration.acquire import aware, host_name, local_published
-from selection.f1_files import select_f1_episode
-from selection.f1_releases import rank_releases
+from selection.f1_files import select_f1_episode, minimum_duration
+from selection.quality import evaluate_file
+from filing.upgrade import recovery_paths
+from selection.f1_releases import rank_releases, classification
 from orchestration.source_registry import F1_SOURCES
 
 SERIES = "Formula_1"
 SOURCE = F1_SOURCES[0]
+
+
+def upgrade_plan(base, ep, target, nfo, records, releases, incoming, now):
+    def skip(reason):
+        return dict(base, action="skip", reason=reason, destination=str(target))
+    if any(os.path.lexists(p) for p in recovery_paths(target)):
+        return skip("upgrade_requires_reconciliation")
+    old = next((r for r in records if r.get("path") == str(target)
+                and r.get("file_state") != "moved"), None)
+    if not old or not nfo.is_file() or nfo.is_symlink():
+        return skip("canonical_destination_exists")
+    if target.parent.is_symlink() or target.parent.parent.is_symlink():
+        return skip("unsafe_upgrade_directory")
+    if any(r.get("file_state") != "moved" and r.get("path") != str(target)
+           and isinstance(r.get("path"), str) and Path(r["path"]).is_file()
+           and not Path(r["path"]).is_relative_to(incoming) for r in records):
+        return skip("ambiguous_published_recordings")
+    by_uri = {r["_id"]: r for r in releases}
+    def preference(record):
+        release = by_uri.get(record.get("release_uri"))
+        return classification(release["metadata"]) if (
+            release and isinstance(release.get("metadata"), dict)) else 4
+    old_rank = preference(old)
+    if old_rank in (0, 4):
+        return skip("already_best_commentary" if old_rank == 0 else "unknown_incumbent_commentary")
+    quality = evaluate_file(old, min_duration_seconds=minimum_duration(ep))
+    if not quality["eligible"]:
+        return skip("unverified_incumbent")
+    common = dict(base, destination=str(target), incumbent_file_id=old["_id"],
+                  incumbent_preference=old_rank)
+    seen = {r.get("release_uri") for r in records}
+    seen.update(old.get("upgrade_seen_uris") or [])
+    # Recover a verified local candidate after an interrupted pre-swap run.
+    local = [r for r in records if r.get("file_state") != "moved"
+             and not r.get("upgrade_compared_at") and isinstance(r.get("path"), str)
+             and Path(r["path"]).parent == incoming and Path(r["path"]).suffix == ".mkv"
+             and preference(r) < old_rank
+             and evaluate_file(r, min_duration_seconds=minimum_duration(ep))["eligible"]]
+    if local:
+        best = min(local, key=lambda r: (preference(r), r["_id"]))
+        return dict(common, action="upgrade_local", candidate_file_ids=[best["_id"]],
+                    downloads=[])
+    candidates = []
+    for c in rank_releases(releases, today=now.date()):
+        if (not c["selectable"] or c["preference"] >= old_rank or c["uri"] in seen
+                or not re.fullmatch(r"reddit-teletz:[A-Za-z0-9]{8,64}", c["uri"])):
+            continue
+        path = incoming / ("pvr-" + c["uri"].split(":", 1)[1] + ".mkv")
+        if os.path.lexists(path):
+            continue
+        candidates.append(dict(source_uri=c["uri"], url=c["url"],
+                               commentary=c["commentary"], height=c["height"],
+                               preference=c["preference"], incoming=str(path)))
+    if not candidates:
+        return skip("no_preferred_commentary_release")
+    return dict(common, action="upgrade", candidates=candidates, candidate_file_ids=[])
 
 
 def rows(database, *, year=2026, round_no=None, episode_number=None,
@@ -83,10 +142,11 @@ def rows(database, *, year=2026, round_no=None, episode_number=None,
         except (ValueError, KeyError) as exc:
             skip("invalid_canonical_metadata", detail=str(exc))
             continue
-        if os.path.lexists(target) or os.path.lexists(nfo):
-            skip("canonical_destination_exists", destination=str(target))
-            continue
         existing = local[eid]
+        if os.path.lexists(target) or os.path.lexists(nfo):
+            planned.append(upgrade_plan(base, ep, target, nfo, existing,
+                                        by_episode[eid], incoming, now))
+            continue
         published = local_published(existing, sports)
         if published:
             skip("already_published", path=published)
@@ -130,4 +190,6 @@ def rows(database, *, year=2026, round_no=None, episode_number=None,
                                          "incoming": str(incoming / (
                                              "pvr-" + c["uri"].split(":", 1)[1] + ".mkv"))}
                                         for c in candidates]))
+    # Stable newest-first within each group; missing sessions first.
+    planned.sort(key=lambda row: row["action"] in ("upgrade", "upgrade_local"))
     return planned, {"episodes": len(episodes), "due": len(due)}

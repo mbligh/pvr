@@ -62,7 +62,7 @@ Published rugby videos still get Phase B searches and may be upgraded
 from already indexed alternatives even after the discovery window ends.
 Missing recordings take priority in the shared acquisition budget. A
 verified canonical MKV is replaced only by strictly better measured media;
-ties keep the incumbent. Formula 1 replacement remains disabled. Abnormal
+ties keep the incumbent. Formula 1 uses strictly preferred commentary for upgrades within its acquisition window. Abnormal
 partial publications (e.g. an NFO without its video) require reconciliation
 instead of causing improvement checks.
 
