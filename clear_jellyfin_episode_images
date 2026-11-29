@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Remove episode Primary/Thumb artwork from one Jellyfin library; preview by default."""
+import argparse
+import getpass
+import json
+import os
+import sys
+from urllib.error import URLError
+from urllib.parse import urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
+from uuid import UUID
+
+IMAGE_TYPES = {"Primary", "Thumb"}
+PAGE_SIZE = 200
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Do not forward an administrative token to another address.
+        return None
+
+
+class Jellyfin:
+    def __init__(self, url, token):
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ("http", "https") or not parsed.hostname
+                or parsed.username or parsed.password or parsed.query or parsed.fragment):
+            raise ValueError("Expected a Jellyfin HTTP(S) base URL")
+        self.url = url.rstrip("/")
+        self.token = token
+        self.opener = build_opener(NoRedirect())
+
+    def request(self, path, *, method="GET", params=None):
+        url = self.url + path
+        if params:
+            url += "?" + urlencode(params)
+        req = Request(url, method=method, headers={
+            "X-Emby-Token": self.token, "Accept": "application/json",
+        })
+        with self.opener.open(req, timeout=60) as response:
+            body = response.read()
+            return json.loads(body) if body else None
+
+
+def checked_id(value):
+    if not isinstance(value, str):
+        raise ValueError("Missing Jellyfin item ID")
+    # Return normalized GUID, not an arbitrary server-supplied URL segment.
+    return UUID(value).hex
+
+
+def plan(api, library):
+    folders = api.request("/Library/VirtualFolders")
+    matches = [f for f in folders if f.get("Name") == library]
+    if len(matches) != 1:
+        names = ", ".join(str(f.get("Name")) for f in folders)
+        raise ValueError(f"Expected exactly one library named {library!r}; available: {names}")
+    parent = checked_id(matches[0].get("ItemId"))
+    episodes = []
+    seen = set()
+    total = None
+    while True:
+        result = api.request("/Items", params={
+            "ParentId": parent, "Recursive": "true", "IncludeItemTypes": "Episode",
+            "StartIndex": len(episodes), "Limit": PAGE_SIZE,
+            "SortBy": "SortName", "SortOrder": "Ascending",
+            "EnableTotalRecordCount": "true",
+        })
+        items = result["Items"]
+        count = result["TotalRecordCount"]
+        if not isinstance(count, int) or count < 0 or (total is not None and count != total):
+            raise ValueError("Episode count changed while enumerating; retry after library scans finish")
+        total = count
+        for item in items:
+            if item.get("Type") != "Episode":
+                raise ValueError("Unexpected non-episode returned; refusing cleanup")
+            item_id = checked_id(item.get("Id"))
+            if item_id == parent or item_id in seen:
+                raise ValueError("Unexpected duplicate/library item; refusing cleanup")
+            seen.add(item_id)
+            episodes.append((item_id, item))
+        if len(episodes) == total:
+            break
+        if not items or len(episodes) > total:
+            raise ValueError("Incomplete episode enumeration; refusing cleanup")
+
+    targets = []
+    for item_id, item in episodes:
+        # This endpoint lists the item's own image records, not inherited artwork.
+        images = api.request(f"/Items/{item_id}/Images")
+        if not isinstance(images, list):
+            raise ValueError("Unexpected image list")
+        types = set()
+        for image in images:
+            kind = image.get("ImageType")
+            if kind in IMAGE_TYPES:
+                if kind in types or image.get("ImageIndex") not in (None, 0):
+                    raise ValueError("Unexpected multiple Primary/Thumb images; refusing cleanup")
+                types.add(kind)
+        label = " / ".join(str(x) for x in (
+            item.get("SeriesName"), item.get("Name")) if x)
+        for kind in sorted(types):
+            targets.append((item_id, kind, label))
+    return len(episodes), targets
+
+
+def run(api, library, *, apply=False, stream=sys.stdout):
+    count, targets = plan(api, library)
+    print(f"{library}: {count} episodes, {len(targets)} images to remove", file=stream)
+    deleted = 0
+    for item_id, kind, label in targets:
+        print(f"{'Deleting' if apply else 'Would delete'} {kind}: {label} [{item_id}]",
+              file=stream, flush=True)
+        if apply:
+            try:
+                api.request(f"/Items/{item_id}/Images/{kind}", method="DELETE")
+            except Exception:
+                print(f"Stopped after {deleted} successful deletions; rerun to resume.",
+                      file=stream)
+                raise
+            deleted += 1
+    print(f"Deleted {deleted} images" if apply else "Preview only; use --apply to delete.",
+          file=stream)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--library", required=True, help="Exact Jellyfin library name (e.g. Sports)")
+    parser.add_argument("--url", default=os.environ.get("JELLYFIN_URL", "http://127.0.0.1:8096"),
+                        help="Jellyfin base URL (default: local server or JELLYFIN_URL)")
+    parser.add_argument("--apply", action="store_true", help="Actually delete the listed image types")
+    args = parser.parse_args(argv)
+    try:
+        token = os.environ.get("JELLYFIN_API_KEY") or getpass.getpass("Jellyfin API key: ")
+        if not token.strip():
+            raise ValueError("Jellyfin API key is required")
+        run(Jellyfin(args.url, token.strip()), args.library, apply=args.apply)
+    except (URLError, OSError, ValueError, KeyError, TypeError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

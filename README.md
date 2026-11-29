@@ -14,3 +14,14 @@ See [DASHBOARD.md](DASHBOARD.md) for setup, options and security.
 Run `./import_rugby_crew` to preview referee/commentary enrichment from official
 match pages and ICDb, or `./import_rugby_crew --apply` to update existing Atlas
 episodes. See [RUGBY_CREW.md](RUGBY_CREW.md).
+
+## Remove sports episode screenshots from Jellyfin
+
+Disable Screen Grabber (and any unwanted episode image fetchers) in the Sports library first. Create an administrative API key under Jellyfin Dashboard → API Keys. On the server, run:
+
+```sh
+./clear_jellyfin_episode_images --library Sports
+./clear_jellyfin_episode_images --library Sports --apply
+```
+
+The script prompts privately for the API key, or reads `JELLYFIN_API_KEY` from the environment. `--url` or `JELLYFIN_URL` overrides the default `http://127.0.0.1:8096`. Use the exact library name. Preview makes no deletion requests; `--apply` deletes episode-owned Primary and Thumb images via the Jellyfin API, including manually assigned images of those types. Series/season artwork, other image types, video files and NFOs are not targeted. It is safe to rerun after a partial cleanup. No extra Python dependencies or scheduled jobs are required.
