@@ -85,3 +85,5 @@ Deploy the updated dashboard Worker first, then pull the PVR repository on
 slagg; the existing cron and secret need no change. An old Worker silently
 strips the new section, so after redeploying it, remove the local publisher
 cache or wait for the hourly heartbeat if an update has already been sent.
+
+Downloader failures now classify full tool diagnostics locally into allowlisted short reasons (disk full, conversion, extraction, network, permission, write, authentication, unavailable and tool failures; existing HTTP/timeout/verification reasons retained). BBC/RugbyPass/ffmpeg staged adapters cascade the category plus tool exit status to Atlas without raw signed URLs. Deploy the updated dashboard Worker before running the new publisher; its reason allowlist must match.

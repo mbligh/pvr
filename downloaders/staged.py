@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 
 from inventory.scan import probe_video
+from downloaders.diagnostics import failure_reason
 
 
 def destination_path(destination):
@@ -27,11 +28,13 @@ def run_checked(command, *, execute=subprocess.run):
     """No command shell. Avoid leaking sensitive signed URLs in exceptions."""
     result = execute(command, capture_output=True, text=True, check=False)
     if result.returncode:
-        # Tool diagnostics may contain signed CDN URLs or account data.
-        # Do not log arbitrary stdout/stderr to Atlas or console.
-        raise RuntimeError(
-            f"{pathlib.Path(command[0]).name} failed (exit {result.returncode}); "
+        # Both streams may contain useful diagnostics, but also signed URLs.
+        # Only cascade an allowlisted category, never arbitrary output.
+        reason = failure_reason((result.stderr or "") + "\n" + (result.stdout or ""))
+        detail = reason.replace("_", " ") if reason != "download_failed" else (
             "inspect the original tool directly for details")
+        raise RuntimeError(
+            f"{pathlib.Path(command[0]).name} failed (exit {result.returncode}); {detail}")
     return result
 
 

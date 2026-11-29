@@ -21,6 +21,7 @@ import urllib.error
 import urllib.request
 
 from orchestration.polling import database_connection
+from downloaders.diagnostics import failure_reason
 
 UTC = dt.timezone.utc
 ENDPOINT = "https://mbligh-actions-status.mbligh.workers.dev/external-status/pvr"
@@ -80,16 +81,8 @@ def local_download_activity(job):
 
 
 def safe_failure(error):
-    # Classify locally; raw diagnostics can include URLs, paths and tokens.
-    text = str(error or "").lower()
-    for code in ("403", "404", "429"):
-        if re.search(r"(?:http(?: error| status)?[: ]+|status code[: ]+)" + code + r"\b", text):
-            return "http_" + code
-    if "timeout" in text or "timed out" in text:
-        return "timeout"
-    if any(word in text for word in ("ffprobe", "verification", "no video")):
-        return "verification_failed"
-    return "download_failed"
+    # Classify locally; never publish raw diagnostics, URLs, paths or tokens.
+    return failure_reason(error)
 
 
 def downloader_snapshot(db, *, activity=None):
@@ -123,7 +116,7 @@ def downloader_snapshot(db, *, activity=None):
     for adapter, name in DOWNLOADERS:
         query = {"type": "download", "adapter": adapter}
         fields = {"episode_id": 1, "adapter": 1, "host": 1, "destination": 1,
-                  "status": 1, "started_at": 1, "finished_at": 1, "error": 1}
+                  "status": 1, "started_at": 1, "finished_at": 1, "error": 1, "error_reason": 1}
         latest = db.jobs.find_one(query, fields,
                                   sort=[("started_at", -1), ("_id", -1)])
         success = db.jobs.find_one(dict(query, status="succeeded"), fields,
@@ -138,7 +131,7 @@ def downloader_snapshot(db, *, activity=None):
         result.append(dict(id=adapter, name=name, current=current,
                            last_success=event(success, "succeeded", "finished_at"),
                            last_failure=event(failure, "failed", "finished_at",
-                                              safe_failure(failure.get("error")) if failure else None)))
+                                              safe_failure(failure.get("error_reason") or failure.get("error")) if failure else None)))
     return result
 
 

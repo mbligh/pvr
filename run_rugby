@@ -20,6 +20,7 @@ import sys
 from orchestration import polling
 from orchestration.subprocess_output import stream_stderr
 from inventory import library as inventory
+from orchestration.cleanup import reclaim
 from orchestration.locks import LockBusy
 from orchestration.source_registry import (RUGBY_SERIES, RUGBY_SOURCES,
                                            RUGBY24_CATEGORY_SERIES, sources_for)
@@ -158,6 +159,10 @@ def run(*, apply=False, skip_discovery=False, force_discovery=False, series=None
                     hostname=hostname, ffprobe=ffprobe,
                     quiet=True, stream=output, summary_stream=output,
                     lock_root=incoming_root)
+                reclaim(db, sports_root=sports_root, incoming_root=incoming_root,
+                        hostname=hostname, apply=True, stream=output,
+                        series_ids=(series,) if series else
+                        [name for name in inventory.SERIES_PATHS if name.startswith("Rugby_")])
             decisions, missing = polling.plan(
                 db, sources=sources, now=now, sports_root=sports_root,
                 host=hostname, season=season,
