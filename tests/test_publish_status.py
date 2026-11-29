@@ -72,6 +72,21 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(status.downloader_snapshot(
             self.db, activity=lambda job: "interrupted")[0]["current"]["status"], "interrupted")
 
+    def test_specific_diagnostics_round_trip_without_leaking_text(self):
+        from downloaders.diagnostics import failure_reason
+        for raw, expected in (
+            ("[Errno 28] No space left on device https://private/token", "no_space_left_on_device"),
+            ("ERROR: Postprocessing: Conversion failed!", "conversion_failed"),
+            ("ERROR: Unable to extract player", "extractor_failed"),
+            ("curl failed (exit 23); partial /data/incoming/private", "write_failed"),
+            ("get_iplayer failed (exit 1)", "download_tool_failed"),
+            ("HTTP Error 403: https://private/token", "http_403"),
+        ):
+            with self.subTest(raw=raw):
+                self.assertEqual(failure_reason(raw), expected)
+                self.assertEqual(status.safe_failure(expected), expected)
+        self.assertEqual(failure_reason("private secret diagnostic"), "download_failed")
+
     def test_download_lock_is_observed_without_creating_files(self):
         import socket
         import fcntl

@@ -22,6 +22,6 @@ def failure_reason(error):
         ("download_tool_failed", r"get_iplayer failed|rugbypass failed|yt-dlp failed|curl failed"),
     )
     for reason, pattern in rules:
-        if reason.replace("_", " ") in text or re.search(pattern, text):
+        if text == reason or reason.replace("_", " ") in text or re.search(pattern, text):
             return reason
     return "download_failed"

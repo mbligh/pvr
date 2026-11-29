@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Preview or reclaim verified redundant PVR downloads."""
+import argparse
+import os
+import sys
+
+from orchestration.cleanup import reclaim
+from orchestration.polling import database_connection
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--apply", action="store_true", help="Actually remove eligible files")
+    parser.add_argument("--incoming-root", default="/data/incoming")
+    parser.add_argument("--sports-root", default="/data/sports")
+    parser.add_argument("--database", default=os.environ.get("MONGODB_DATABASE", "pvr"))
+    parser.add_argument("--host")
+    args = parser.parse_args()
+    try:
+        with database_connection(args.database) as client:
+            totals = reclaim(client[args.database], sports_root=args.sports_root,
+                             incoming_root=args.incoming_root, hostname=args.host,
+                             apply=args.apply, stream=sys.stdout)
+        return int(bool(totals["errors"]))
+    except Exception as exc:
+        print(f"PVR incoming cleanup: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

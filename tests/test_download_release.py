@@ -6,7 +6,8 @@ import pathlib
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
+from types import SimpleNamespace
 
 from downloaders import youtube
 
@@ -127,6 +128,9 @@ class AtlasDownloaderTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.destination = pathlib.Path(self.tmp.name) / "test.mkv"
         self.db = MagicMock()
+        free = patch.object(CLI.shutil, "disk_usage", return_value=SimpleNamespace(free=100 * 1024**3))
+        free.start()
+        self.addCleanup(free.stop)
         self.db.releases.find_one.return_value = dict(RELEASE)
         self.db.episodes.find_one.return_value = dict(EPISODE)
         self.db.files.find.return_value = []
@@ -139,6 +143,17 @@ class AtlasDownloaderTests(unittest.TestCase):
             self.db, URI, self.destination, hostname="slagg",
             output=io.StringIO(), **kwargs
         )
+
+    def test_low_disk_space_records_failure_without_starting_tool(self):
+        downloader = MagicMock()
+        with patch.object(CLI.shutil, "disk_usage", return_value=SimpleNamespace(free=0)), \
+                patch.dict("os.environ", {"PVR_MIN_FREE_GIB": "10"}):
+            with self.assertRaisesRegex(OSError, "No space left on device"):
+                self.run_cli(apply=True, downloader=downloader)
+        downloader.assert_not_called()
+        job = self.db.jobs.update_one.call_args.args[1]["$set"]
+        self.assertEqual(job["status"], "failed")
+        self.assertEqual(job["error_reason"], "no_space_left_on_device")
 
     def test_preview_is_read_only(self):
         plan = self.run_cli()

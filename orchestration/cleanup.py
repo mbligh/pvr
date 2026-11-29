@@ -22,7 +22,8 @@ from selection.quality import evaluate_file
 
 def unchanged(record, path):
     """Require the exact recorded size and mtime, and a regular file."""
-    if record.get("file_state") == "moved" or record.get("mtime_ns") is None:
+    if (record.get("path") != str(path) or record.get("file_state") == "moved"
+            or record.get("mtime_ns") is None):
         return False
     try:
         st = path.lstat()
@@ -74,7 +75,8 @@ def reclaim(db, *, sports_root, incoming_root, hostname=None, apply=False,
                 candidate = db.files.find_one({"_id": record["_id"], "host": hostname,
                                                "episode_id": eid})
                 ep = db.episodes.find_one({"_id": eid})
-                if not candidate or not ep or not unchanged(candidate, path):
+                if (not candidate or not ep or candidate.get("release_uri") != uri
+                        or not unchanged(candidate, path)):
                     continue
                 try:
                     target, nfo = canonical_paths(ep, sports)
@@ -97,7 +99,8 @@ def reclaim(db, *, sports_root, incoming_root, hostname=None, apply=False,
                 if ep.get("series_id") == "Formula_1":
                     # F1 commentary preference differs from rugby's FPS/size.
                     # Only delete explicitly rejected, successfully compared files.
-                    if candidate.get("upgrade_comparison") != "not_better":
+                    if (candidate.get("upgrade_comparison") != "not_better"
+                            or not candidate.get("upgrade_compared_at")):
                         continue
                     if not db.jobs.find_one({"type": "upgrade", "status": "succeeded",
                                              "host": hostname, "episode_id": eid,
@@ -117,6 +120,9 @@ def reclaim(db, *, sports_root, incoming_root, hostname=None, apply=False,
                         continue
                 original = stat_identity(path)
                 kept = stat_identity(target)
+                if (original[2:] != (candidate["size_bytes"], candidate["mtime_ns"])
+                        or kept[2:] != (installed["size_bytes"], installed["mtime_ns"])):
+                    continue
                 if apply:
                     ensure_unchanged(target, kept)
                     ensure_unchanged(path, original)
