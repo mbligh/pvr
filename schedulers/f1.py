@@ -139,6 +139,9 @@ def build_episodes(payload):
                 raise ValueError(f"Meeting {key}: session time outside season")
             session_name = SESSION_NAMES[code]
             title = f"{name} - {session_name}"
+            # Compact display title only; retain official names for identity and matching.
+            short_name = re.sub(r"\s+Grand Prix\s*$", "", name, flags=re.I)
+            nfo_title = f"{short_name} - {session_name}"
             circuit = meeting.get("circuitOfficialName") or meeting.get("circuitShortName") or ""
             location = meeting.get("meetingLocation") or ""
             plot = f"Formula 1 {year}, Round {round_no}: {name}, {session_name}."
@@ -161,7 +164,7 @@ def build_episodes(payload):
                     session.get("timezone") or meeting.get("meetingTimezone"),
                     session.get("timezone") or meeting.get("meetingTimezone")),
                 "nfo_path": f"{LIBRARY_DIR}/Season_{year}/{base}.nfo",
-                "nfo": xml_nfo(title, year, number, aired, plot),
+                "nfo": xml_nfo(nfo_title, year, number, aired, plot),
                 "external_ids": {"formula1_meeting": key,
                                  "formula1_session": str(session_key)},
                 "metadata_provider": "formula1/official",

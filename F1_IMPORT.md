@@ -37,7 +37,11 @@ before any database writes.
 Each PVR episode includes session title, UTC start/end, duration, meeting,
 round, circuit/venue, official IDs and spoiler-free episode NFO XML with a
 suggested path under Formula_1/Season_YYYY/. Results from the raw source
-are not copied into the episode records.
+are not copied into the episode records. The NFO display title omits a trailing
+"Grand Prix" from the meeting name (e.g. Qatar - Qualifying); the official
+Atlas event title, plot, meeting name, and canonical filename remain unchanged.
+Reimporting a season updates its stored NFO XML, but does not rewrite existing
+on-disk sidecars.
 
 ## Usage
 
