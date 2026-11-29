@@ -316,27 +316,29 @@ def rename_recording(database, source, snapshot, target, data, nfo_xml, episode)
         if identity["showtitle"] and series_identity(identity["showtitle"]) != episode["series_id"]:
             raise ValueError("Existing NFO series disagrees")
         source_nfo_snapshot = stat_identity(source_nfo)
+        nfo_xml = source_nfo.read_bytes()
+        if stat_identity(source_nfo) != source_nfo_snapshot:
+            raise ValueError("NFO changed while reading for canonical rename")
 
     created_video = created_nfo = False
     try:
+        # Preserve existing XML byte-for-byte, but publish a readable new
+        # sidecar before exposing the renamed video. Do not chmod the original.
+        _write_exclusive(target_nfo, nfo_xml)
+        created_nfo = True
         os.link(source, target, follow_symlinks=False)
         created_video = True
-        if source_nfo_snapshot is not None:
-            os.link(source_nfo, target_nfo, follow_symlinks=False)
-        else:
-            _write_exclusive(target_nfo, nfo_xml)
-        created_nfo = True
         if stat_identity(source) != snapshot or stat_identity(target) != snapshot:
             raise ValueError("Recording changed during canonical rename")
         if source_nfo_snapshot is not None and (
                 stat_identity(source_nfo) != source_nfo_snapshot or
-                stat_identity(target_nfo) != source_nfo_snapshot):
+                target_nfo.read_bytes() != nfo_xml):
             raise ValueError("NFO changed during canonical rename")
     except BaseException:
-        if created_nfo:
-            target_nfo.unlink(missing_ok=True)
         if created_video:
             target.unlink(missing_ok=True)
+        if created_nfo:
+            target_nfo.unlink(missing_ok=True)
         raise
 
     # Once Atlas writes start, retain both originals on any uncertain failure.

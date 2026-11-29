@@ -108,8 +108,10 @@ class LibraryInventoryTests(unittest.TestCase):
         sidecar = path.with_suffix(".nfo")
         original = self.w["nfo"].replace("Canonical title", "My metadata")
         sidecar.write_text(original)
+        sidecar.chmod(0o600)
         report = self.run_scan(apply=True)
         target = self.root / self.w["nfo_path"]
+        self.assertEqual(target.stat().st_mode & 0o777, 0o644)
         self.assertEqual(report["renamed"], 1)
         self.assertEqual(report["nfo_created"], 0)
         self.assertEqual(target.read_text(), original)

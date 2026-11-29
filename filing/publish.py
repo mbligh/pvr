@@ -135,7 +135,7 @@ def _copy_and_publish(source, destination, snapshot):
 
     temp = None
     try:
-        with tempfile.NamedTemporaryFile(prefix=".pvr-filing-", suffix=".mkv",
+        with tempfile.NamedTemporaryFile(prefix=".pvr-filing-", suffix=".tmp",
                                          dir=destination.parent, delete=False) as output:
             temp = pathlib.Path(output.name)
             with open(source, "rb") as input_file:
@@ -163,6 +163,8 @@ def _write_exclusive(path, content):
             temp = pathlib.Path(output.name)
             output.write(content)
             output.flush()
+            # NamedTemporaryFile defaults to 0600; media readers need access.
+            os.fchmod(output.fileno(), 0o644)
             os.fsync(output.fileno())
         os.link(temp, path, follow_symlinks=False)
     finally:
@@ -192,20 +194,22 @@ def publish(source, destination, nfo_path, nfo_xml, *, sports_root,
     created_video = False
     created_nfo = False
     try:
+        # Publish the complete, readable sidecar before the final video name
+        # becomes visible to real-time media library scanners.
+        _write_exclusive(nfo_path, nfo_xml)
+        created_nfo = True
         method = _copy_and_publish(source, destination, snapshot)
         created_video = True
         media = probe(destination, binary=ffprobe)
         ensure_unchanged(source, snapshot)
         if stat_identity(destination)[2] != snapshot[2]:
             raise ValueError("Published video size mismatch")
-        _write_exclusive(nfo_path, nfo_xml)
-        created_nfo = True
         return media, snapshot, method
     except BaseException:
         # No database writes yet; source is still present. Do not delete a
         # destination we did not create (e.g. a concurrent writer's file).
-        if created_nfo:
-            nfo_path.unlink(missing_ok=True)
         if created_video:
             destination.unlink(missing_ok=True)
+        if created_nfo:
+            nfo_path.unlink(missing_ok=True)
         raise

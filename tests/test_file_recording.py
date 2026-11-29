@@ -129,19 +129,52 @@ class PublisherTests(unittest.TestCase):
         self.assertFalse(self.nfo.exists())
         self.assertTrue(self.source.exists())
 
-    def test_nfo_write_failure_rolls_back_only_new_video(self):
-        with patch.object(publisher, "_write_exclusive", side_effect=OSError("disk full")):
+    def test_nfo_write_failure_never_publishes_video(self):
+        with patch.object(publisher, "_write_exclusive", side_effect=OSError("disk full")), \
+                patch.object(publisher, "_copy_and_publish") as copy:
+            with self.assertRaisesRegex(OSError, "disk full"):
+                publisher.publish(self.source, self.video, self.nfo, NFO.encode(),
+                                  sports_root=self.sports, probe=self.probe)
+            copy.assert_not_called()
+        self.assertTrue(self.source.exists())
+        self.assertFalse(self.video.exists())
+
+    def test_readable_nfo_exists_before_video_publication_even_with_strict_umask(self):
+        real_link = os.link
+        def link(src, dst, **kw):
+            if pathlib.Path(dst) == self.video:
+                self.assertEqual(self.nfo.read_bytes(), NFO.encode())
+                self.assertEqual(self.nfo.stat().st_mode & 0o777, 0o644)
+                self.assertFalse(self.video.exists())
+            return real_link(src, dst, **kw)
+        old_umask = os.umask(0o077)
+        try:
+            with patch.object(publisher.os, "link", side_effect=link):
+                publisher.publish(self.source, self.video, self.nfo, NFO.encode(),
+                                  sports_root=self.sports, probe=self.probe)
+        finally:
+            os.umask(old_umask)
+        self.assertEqual(self.nfo.stat().st_mode & 0o777, 0o644)
+
+    def test_video_publication_failure_removes_new_nfo(self):
+        with patch.object(publisher, "_copy_and_publish", side_effect=OSError("disk full")):
             with self.assertRaisesRegex(OSError, "disk full"):
                 publisher.publish(self.source, self.video, self.nfo, NFO.encode(),
                                   sports_root=self.sports, probe=self.probe)
         self.assertTrue(self.source.exists())
         self.assertFalse(self.video.exists())
+        self.assertFalse(self.nfo.exists())
 
     def test_cross_filesystem_copy_is_staged_and_verified(self):
         real_link = os.link
         def link(src, dst, **kw):
+            if pathlib.Path(dst) == self.video:
+                self.assertEqual(self.nfo.read_bytes(), NFO.encode())
+                self.assertEqual(self.nfo.stat().st_mode & 0o777, 0o644)
             if pathlib.Path(src) == self.source:
                 raise OSError(errno.EXDEV, "Cross-device link")
+            if pathlib.Path(dst) == self.video:
+                self.assertEqual(pathlib.Path(src).suffix, ".tmp")
             return real_link(src, dst, **kw)
         with patch.object(publisher.os, "link", side_effect=link):
             media, snapshot, method = publisher.publish(
