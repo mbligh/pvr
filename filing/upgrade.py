@@ -24,7 +24,7 @@ def recovery_paths(target):
 
 def rank(item):
     # Match selection policy, excluding its arbitrary file-ID tie-break.
-    return (item["frame_rate_tier"] == "50plus", item["size_bytes"]) if item["eligible"] else (False, -1)
+    return (item["frame_rate_tier"] == "47plus", item["size_bytes"]) if item["eligible"] else (False, -1)
 
 
 def verified_incumbent(record):

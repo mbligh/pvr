@@ -73,6 +73,15 @@ class UpgradeTests(unittest.TestCase):
         self.assertEqual(new["release_uri"], self.release["_id"])
         self.assertEqual(new["media"]["video"]["fps"], 50)
 
+    def test_fractional_high_fps_can_upgrade_low_fps(self):
+        self.new["media"]["video"]["fps"] = 49.95
+        self.assertEqual(self.execute()["status"], "upgraded")
+
+    def test_48_and_50_are_same_tier_so_larger_recording_wins(self):
+        self.old["media"]["video"]["fps"] = 48
+        self.assertEqual(self.execute()["status"], "not_better")
+        self.assertEqual(self.target.read_bytes(), b"original media")
+
     def test_inferior_candidate_keeps_original_and_is_not_reconsidered(self):
         self.new["media"]["video"]["fps"] = 25
         self.assertEqual(self.execute()["status"], "not_better")

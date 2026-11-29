@@ -142,7 +142,7 @@ python3 match_rugbypass --apply
 
 These commands use the existing `pvr.episodes` IDs, numbered
 `Season_YYYY` directories and stored NFO XML, and apply the same
->=720p, >=1h, prefer >=50fps, otherwise largest-file rule.
+>=720p, >=1h, prefer >=47fps, otherwise largest-file rule.
 A canonical recording is never replaced and lower-ranked incoming
 recordings are retained. The RugbyPass adapter reuses
 `~/tools/video/rugbypass` and its existing local login profile.
@@ -215,8 +215,8 @@ the worker:
    downloads does it measure actual duration, FPS, resolution and bytes.
    It cannot reliably rank catalogue-only video quality before download.
 6. Applies the established quality rule: >=720p, duration >=3600s;
-   largest file among recordings at >=50fps, otherwise largest lower-FPS
-   recording. 60fps does not automatically beat 50fps; there is no BBC
+   largest file among recordings at >=47fps, otherwise largest lower-FPS
+   recording. 60fps does not automatically beat 48fps or 50fps; there is no BBC
    preference except when BBC wins on measured quality.
 7. Uses `file_recording` to publish only that selected source, with
    atomic no-clobber MKV and exact canonical NFO.

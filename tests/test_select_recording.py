@@ -49,13 +49,24 @@ class QualityTests(unittest.TestCase):
         tiny = self.candidate("tiny", height=480, seconds=900)
         self.assertEqual(evaluate_file(tiny)["reason"], "below_720p")
 
-    def test_50fps_classification_is_inclusive(self):
-        self.assertEqual(evaluate_file(self.candidate("fifty", fps=50))[
-            "frame_rate_tier"], "50plus")
-        self.assertEqual(evaluate_file(self.candidate("low", fps=49.999))[
-            "frame_rate_tier"], "under50")
-        self.assertEqual(evaluate_file(self.candidate("sixty", fps=60))[
-            "frame_rate_tier"], "50plus")
+    def test_47fps_classification_is_inclusive(self):
+        for fps in (47, 48, 49.95, 50, 58, 59.94, 60):
+            with self.subTest(fps=fps):
+                result = evaluate_file(self.candidate("high", fps=fps))
+                self.assertEqual(result["frame_rate_tier"], "47plus")
+                self.assertEqual(result["fps"], fps)
+        for fps in (24, 25, 30, 46.999):
+            with self.subTest(fps=fps):
+                self.assertEqual(evaluate_file(self.candidate("low", fps=fps))[
+                    "frame_rate_tier"], "under47")
+
+    def test_fractional_high_fps_competes_by_size(self):
+        candidates = [self.candidate("standard", size=1000, fps=50),
+                      self.candidate("fractional", size=2000, fps=49.95),
+                      self.candidate("low", size=5000, fps=30)]
+        outcome = select([evaluate_file(x) for x in candidates])
+        self.assertEqual(outcome["preferred_file_id"], candidates[1]["_id"])
+        self.assertEqual(outcome["policy"]["preferred_fps"], 47)
 
     def test_prefer_high_fps_over_larger_low_fps(self):
         larger_low = self.candidate("larger-low", size=9000, fps=25)

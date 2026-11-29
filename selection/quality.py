@@ -9,7 +9,7 @@ import stat
 
 MIN_HEIGHT = 720
 MIN_DURATION_SECONDS = 3600
-PREFERRED_FPS = 50.0
+PREFERRED_FPS = 47.0
 
 
 def evaluate_file(record, *, min_duration_seconds=MIN_DURATION_SECONDS):
@@ -69,7 +69,7 @@ def evaluate_file(record, *, min_duration_seconds=MIN_DURATION_SECONDS):
         "height": int(height),
         "duration_seconds": float(duration),
         "fps": float(fps),
-        "frame_rate_tier": "50plus" if fps >= PREFERRED_FPS else "under50",
+        "frame_rate_tier": "47plus" if fps >= PREFERRED_FPS else "under47",
     })
     return result
 
@@ -78,7 +78,7 @@ def select(verified):
     """Select a deterministic winner from evaluated file records."""
     eligible = [item for item in verified if item["eligible"]]
     order = lambda x: (
-        0 if x["frame_rate_tier"] == "50plus" else 1,
+        0 if x["frame_rate_tier"] == "47plus" else 1,
         -x["size_bytes"],
         str(x["file_id"]),  # stable tie-break
     )
@@ -95,7 +95,7 @@ def select(verified):
             "min_height": MIN_HEIGHT,
             "min_duration_seconds": MIN_DURATION_SECONDS,
             "preferred_fps": PREFERRED_FPS,
-            "ranking": "largest_50plus_else_largest_other",
+            "ranking": "largest_47plus_else_largest_other",
         },
     }
 
