@@ -5,7 +5,7 @@ import getpass
 import json
 import os
 import sys
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
@@ -35,11 +35,15 @@ class Jellyfin:
         if params:
             url += "?" + urlencode(params)
         req = Request(url, method=method, headers={
-            "X-Emby-Token": self.token, "Accept": "application/json",
+            "Authorization": f'MediaBrowser Token="{self.token}"',
+            "Accept": "application/json",
         })
-        with self.opener.open(req, timeout=60) as response:
-            body = response.read()
-            return json.loads(body) if body else None
+        try:
+            with self.opener.open(req, timeout=60) as response:
+                body = response.read()
+                return json.loads(body) if body else None
+        except HTTPError as exc:
+            raise ValueError(f"{method} {path}: HTTP {exc.code} {exc.reason}") from exc
 
 
 def checked_id(value):

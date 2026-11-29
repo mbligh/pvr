@@ -3,7 +3,8 @@ import importlib.machinery
 import io
 import pathlib
 import unittest
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
+from urllib.error import HTTPError
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 cli = importlib.machinery.SourceFileLoader(
@@ -13,6 +14,27 @@ LIBRARY = "a" * 32
 OTHER = "b" * 32
 E1 = "c" * 32
 E2 = "d" * 32
+
+
+class AuthenticationTests(unittest.TestCase):
+    def test_current_authorization_header(self):
+        api = cli.Jellyfin("http://127.0.0.1:8096", "test-token")
+        api.opener = Mock()
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b"[]"
+        api.opener.open.return_value = response
+        self.assertEqual(api.request("/Library/VirtualFolders"), [])
+        req = api.opener.open.call_args.args[0]
+        self.assertEqual(req.get_header("Authorization"), 'MediaBrowser Token="test-token"')
+        self.assertIsNone(req.get_header("X-emby-token"))
+
+    def test_http_error_identifies_endpoint_without_token(self):
+        api = cli.Jellyfin("http://127.0.0.1:8096", "secret-token")
+        api.opener = Mock()
+        api.opener.open.side_effect = HTTPError(
+            "http://127.0.0.1:8096/Library/VirtualFolders", 401, "Unauthorized", {}, None)
+        with self.assertRaisesRegex(ValueError, "GET /Library/VirtualFolders: HTTP 401"):
+            api.request("/Library/VirtualFolders")
 
 
 class CleanupTests(unittest.TestCase):
