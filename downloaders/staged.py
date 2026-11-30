@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 from inventory.scan import probe_video
-from downloaders.diagnostics import failure_reason
+from downloaders.diagnostics import failure_reason, http_gone
 
 
 def destination_path(destination):
@@ -30,7 +30,8 @@ def run_checked(command, *, execute=subprocess.run):
     if result.returncode:
         # Both streams may contain useful diagnostics, but also signed URLs.
         # Only cascade an allowlisted category, never arbitrary output.
-        reason = failure_reason((result.stderr or "") + "\n" + (result.stdout or ""))
+        raw = (result.stderr or "") + "\n" + (result.stdout or "")
+        reason = "http_410" if http_gone(raw) else failure_reason(raw)
         detail = reason.replace("_", " ") if reason != "download_failed" else (
             "inspect the original tool directly for details")
         raise RuntimeError(

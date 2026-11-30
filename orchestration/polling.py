@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 
 from filing.publish import canonical_paths, validate_nfo
-from orchestration.acquire import aware, release_is_ready
+from orchestration.acquire import aware, release_is_ready, latest_rugbypass, download_blocks, host_name
 from orchestration.source_registry import SOURCE_SERIES, sources_for
 
 UTC = dt.timezone.utc
@@ -175,7 +175,9 @@ def plan(database, *, sources, now=None, sports_root="/data/sports",
             # release already found by another compatible source.
             "source": {"$in": list(SOURCE_SERIES)},
         }
-        for release in database.releases.find(source_query):
+        releases = latest_rugbypass(list(database.releases.find(source_query)))
+        _, terminal = download_blocks(database, releases, host_name(host), now, 0)
+        for release in releases:
             event = by_id.get(release.get("episode_id"))
             if event is None or release.get("source") not in sources_for(event["series_id"]):
                 continue
@@ -184,6 +186,7 @@ def plan(database, *, sources, now=None, sports_root="/data/sports",
             if duration is None:
                 duration = (release.get("metadata") or {}).get("duration")
             if (release_is_ready(release)
+                    and release["_id"] not in terminal
                     and status not in ("unavailable", "unsupported", "transient")
                     and (not isinstance(duration, (int, float)) or duration >= 3600)):
                 available.add(event["episode_id"])

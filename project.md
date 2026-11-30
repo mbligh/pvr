@@ -62,3 +62,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - `cleanup_incoming` exposes the same locked cleanup independently, preview by default and destructive only with `--apply`.
 
 - The shared preferred frame-rate tier starts at 47 FPS (inclusive), accommodating 48 and 49.95 FPS recordings alongside 50/58/60 FPS. Selection, rugby upgrades and cleanup use the same tier; F1 retains commentary-first ranking. Actual measured FPS values are unchanged. Previously compared/rejected releases are not automatically reopened by the threshold change.
+
+- RugbyPass duplicate VODs: highest numeric matched ID per episode supersedes older remote candidates. Rugby acquisition uses per-release cooldowns; repeated 404s (three spanning >=12h) or HTTP 410 suppress automatic retries without altering release history, while other errors remain retryable. Discovery demand ignores terminal/superseded releases. Direct manual downloads can recover an incorrectly classified release.

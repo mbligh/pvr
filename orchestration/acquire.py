@@ -17,6 +17,7 @@ from matchers.pwr import SERIES_ID
 from matchers.rugbypass import SERIES as INTERNATIONAL_SERIES
 from selection.quality import evaluate_file, select
 from filing.upgrade import plan_upgrade
+from downloaders.diagnostics import failure_reason, http_gone
 
 SOURCES = RUGBY_SOURCES
 SOURCE_ORDER = {name: i for i, name in enumerate(SOURCES)}
@@ -62,6 +63,72 @@ def validate_release(release):
             or not ID_PATTERNS[source].fullmatch(source_id)):
         return None
     return source_id
+
+
+def latest_rugbypass(releases):
+    """One current RugbyPass VOD per episode; retain older IDs only as history.
+
+    Select before availability/cooldown checks: never fall back to a withdrawn
+    predecessor merely because the replacement is temporarily unavailable.
+    """
+    newest = {}
+    others = []
+    for release in releases:
+        if release.get("source") != "rugbypass":
+            others.append(release)
+            continue
+        source_id = validate_release(release)
+        if source_id is None:
+            others.append(release)  # preserve existing invalid-metadata safeguards
+            continue
+        eid = release.get("episode_id")
+        if eid not in newest or int(source_id) > int(validate_release(newest[eid])):
+            newest[eid] = release
+    return others + list(newest.values())
+
+
+def download_blocks(database, releases, hostname, now, retry_after_hours):
+    """Per-release cooldown and conservative terminal HTTP failure policy.
+
+    A successful manual retry resets the history. A single 404 is transient;
+    three consecutive 404s spread over >=12h imply a withdrawn recording.
+    HTTP 410 (Gone) is explicit. Other failures retain ordinary cooldowns.
+    """
+    uris = {r["_id"] for r in releases}
+    if not uris:
+        return set(), set()
+    jobs = database.jobs.find({
+        "type": "download", "host": hostname,
+        "source_uri": {"$in": list(uris)},
+        "status": {"$in": ["failed", "running", "succeeded"]},
+    }, {"source_uri": 1, "status": 1, "started_at": 1,
+        "finished_at": 1, "error_reason": 1, "error": 1})
+    history = {}
+    for job in jobs:
+        uri = job.get("source_uri")
+        if uri in uris and aware(job.get("started_at")) is not None:
+            history.setdefault(uri, []).append(job)
+    recent, terminal = set(), set()
+    for uri, attempts in history.items():
+        attempts.sort(key=lambda j: aware(j["started_at"]), reverse=True)
+        last = attempts[0]
+        if (last["status"] in ("failed", "running") and retry_after_hours and
+                aware(last["started_at"]) >= now - dt.timedelta(hours=retry_after_hours)):
+            recent.add(uri)
+        if last["status"] != "failed":
+            continue
+        if http_gone(last.get("error")):
+            terminal.add(uri)
+            continue
+        missing = []
+        for job in attempts:
+            if (job["status"] != "failed" or
+                    (job.get("error_reason") or failure_reason(job.get("error"))) != "http_404"):
+                break
+            missing.append(aware(job["started_at"]))
+        if len(missing) >= 3 and missing[0] - missing[-1] >= dt.timedelta(hours=12):
+            terminal.add(uri)
+    return recent, terminal
 
 
 def incoming_path(root, release):
@@ -155,22 +222,17 @@ def planning_rows(database, *, sports_root="/data/sports",
     releases = list(database.releases.find({
         "episode_id": {"$in": ids}, "source": {"$in": list(sources)},
     }))
+    releases = latest_rugbypass(releases)
+    recent_jobs, terminal_jobs = download_blocks(
+        database, releases, hostname, now, retry_after_hours)
     by_episode = {}
     for release in releases:
-        if release_is_ready(release):
+        if release_is_ready(release) and release["_id"] not in terminal_jobs:
             by_episode.setdefault(release["episode_id"], []).append(release)
     records = list(database.files.find({"episode_id": {"$in": ids}, "host": hostname}))
     files_by_episode = {}
     for record in records:
         files_by_episode.setdefault(record["episode_id"], []).append(record)
-    recent_jobs = set()
-    if retry_after_hours:
-        jobs = database.jobs.find({
-            "type": "download", "host": hostname,
-            "status": {"$in": ["failed", "running"]},
-            "started_at": {"$gte": now - dt.timedelta(hours=retry_after_hours)},
-        })
-        recent_jobs = {j.get("source_uri") for j in jobs if j.get("source_uri")}
 
     rows = []
     for episode in due:
@@ -235,13 +297,14 @@ def planning_rows(database, *, sports_root="/data/sports",
             skip("invalid_release_uri")
             continue
         remote.sort(key=lambda r: (SOURCE_ORDER[r["source"]], r["_id"]))
+        cooling = [r["_id"] for r in remote if r["_id"] in recent_jobs]
+        remote = [r for r in remote if r["_id"] not in recent_jobs]
+        if not remote and cooling and not preferred:
+            skip("recent_failed_or_running_download", sources=cooling)
+            continue
         if remote and len(remote) + (1 if preferred else 0) > max_candidates:
             skip("too_many_source_candidates", sources=[r["_id"] for r in remote],
                  existing_preferred=preferred)
-            continue
-        if any(r["_id"] in recent_jobs for r in remote):
-            skip("recent_failed_or_running_download",
-                 sources=[r["_id"] for r in remote if r["_id"] in recent_jobs])
             continue
         occupied = []
         inventoried = []
@@ -265,6 +328,9 @@ def planning_rows(database, *, sports_root="/data/sports",
                                  destination=str(destination)))
             elif short_releases:
                 skip("known_short_release", source_uris=sorted(short_releases))
+            elif (withdrawn := sorted(r["_id"] for r in releases
+                                      if r["episode_id"] == eid and r["_id"] in terminal_jobs)):
+                skip("permanent_download_failure", sources=withdrawn)
             else:
                 skip("no_new_supported_release")
             continue

@@ -2,8 +2,15 @@
 import re
 
 
+def http_gone(error):
+    return bool(re.search(r"(?:http(?: error| status)?[: ]+|status code[: ]+)410\b",
+                          str(error or "").lower()))
+
+
 def failure_reason(error):
     text = str(error or "").lower()
+    if http_gone(text):
+        return "recording_unavailable"
     # Search the entire tool output, not just the final generic failure line.
     rules = (
         ("no_space_left_on_device", r"no space left on device|disk full|disk quota exceeded|errno\s*28\b|insufficient (?:free |disk )?space"),

@@ -267,9 +267,44 @@ class AcquisitionTests(unittest.TestCase):
         self.releases[0]["duration"] = 1200
         self.assertEqual(self.rows()[0]["reason"], "known_short_release")
         self.releases[0]["duration"] = 8200
-        self.jobs = [{"source_uri": URI}]
+        self.jobs = [{"source_uri": URI, "status": "failed", "started_at": NOW}]
         self.assertEqual(self.rows()[0]["reason"], "recent_failed_or_running_download")
         self.assertEqual(self.rows(retry_after_hours=0)[0]["action"], "download_then_file")
+
+    def test_rugbypass_selects_highest_numeric_id_before_cooldown(self):
+        older = dict(RELEASE, _id="rugbypass:999", source="rugbypass")
+        newer = dict(RELEASE, _id="rugbypass:1000", source="rugbypass")
+        self.releases = [newer, older]
+        self.jobs = [{"source_uri": older["_id"], "status": "failed",
+                      "started_at": NOW, "error_reason": "http_404"}]
+        row, = self.rows(sources=("rugbypass",))
+        self.assertEqual(row["source_uri"], newer["_id"])
+        newer["available"] = False
+        self.assertEqual(self.rows(sources=("rugbypass",))[0]["action"], "skip")
+
+    def test_cooldown_for_one_provider_does_not_block_another(self):
+        self.releases.append(dict(RELEASE, _id="bbc:m0012345", source="bbc"))
+        self.jobs = [{"source_uri": URI, "status": "failed", "started_at": NOW}]
+        row, = self.rows()
+        self.assertEqual(row["source_uri"], "bbc:m0012345")
+
+    def test_repeated_404_becomes_terminal_but_transient_errors_do_not(self):
+        self.jobs = [{"source_uri": URI, "status": "failed",
+                      "started_at": NOW - dt.timedelta(hours=h),
+                      "error_reason": "http_404"} for h in (0, 6, 12)]
+        self.assertEqual(self.rows(retry_after_hours=0)[0]["reason"],
+                         "permanent_download_failure")
+        self.jobs[1]["error_reason"] = "http_429"
+        self.assertEqual(self.rows(retry_after_hours=0)[0]["action"],
+                         "download_then_file")
+        self.jobs = [{"source_uri": URI, "status": "failed",
+                      "started_at": NOW, "error": "HTTP 410 Gone"}]
+        self.assertEqual(self.rows(retry_after_hours=0)[0]["reason"],
+                         "permanent_download_failure")
+        self.jobs.append({"source_uri": URI, "status": "succeeded",
+                          "started_at": NOW + dt.timedelta(seconds=1)})
+        self.assertEqual(self.rows(retry_after_hours=0)[0]["action"],
+                         "download_then_file")
 
     def test_recent_cancelled_and_invalid_metadata(self):
         self.episodes[0]["scheduled"] = NOW + dt.timedelta(seconds=1)
