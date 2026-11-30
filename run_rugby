@@ -23,7 +23,8 @@ from inventory import library as inventory
 from orchestration.cleanup import reclaim
 from orchestration.locks import LockBusy
 from orchestration.source_registry import (RUGBY_SERIES, RUGBY_SOURCES,
-                                           RUGBY24_CATEGORY_SERIES, sources_for)
+                                           RUGBY24_CATEGORY_SERIES, YOUTUBE_CATEGORY_SERIES,
+                                           YOUTUBE_CATEGORY_KEYS, sources_for)
 from matchers.pwr import SERIES_ID
 
 ROOT = Path(__file__).resolve().parent
@@ -77,7 +78,7 @@ def run(*, apply=False, skip_discovery=False, force_discovery=False, series=None
 
     def invoke(script, *args):
         cmd = command(script, *args)
-        live = script == "acquire_rugby" and execute is subprocess.run
+        live = script in ("acquire_rugby", "refresh_releases") and execute is subprocess.run
         if live:
             output.flush()
             result = stream_stderr(cmd, error)
@@ -173,7 +174,18 @@ def run(*, apply=False, skip_discovery=False, force_discovery=False, series=None
             # discovery timestamp. Plan both scopes independently for cron.
             jobs = []
             for source in sources:
-                if source != "rugby24":
+                if source == "youtube":
+                    for category, selected_series in YOUTUBE_CATEGORY_SERIES.items():
+                        if series is not None and series != selected_series:
+                            continue
+                        key = YOUTUBE_CATEGORY_KEYS[category]
+                        category_decisions, _ = polling.plan(
+                            db, sources=("youtube",), now=now, sports_root=sports_root,
+                            host=hostname, season=season, series_ids=(selected_series,),
+                            round_no=round_no, episode_number=episode_number,
+                            state_keys={"youtube": key})
+                        jobs.append((source, key, category, category_decisions["youtube"]))
+                elif source != "rugby24":
                     jobs.append((source, source, None, decisions[source]))
                 elif selected_category:
                     jobs.append((source, "rugby24:" + selected_category, selected_category, decisions[source]))
@@ -209,7 +221,9 @@ def run(*, apply=False, skip_discovery=False, force_discovery=False, series=None
                             "--yt-dlp", yt_dlp, "--rugbypass", rugbypass,
                             "--database", database, "--lock-root", incoming_root]
                     if category:
-                        args.extend(("--rugby24-category", category))
+                        args.extend(("--youtube-category" if source == "youtube"
+                                     else "--rugby24-category", category))
+                    print("Indexer started: " + state_key, file=error, flush=True)
                     result = None
                     try:
                         result = invoke("refresh_releases", *args)
@@ -246,6 +260,7 @@ def run(*, apply=False, skip_discovery=False, force_discovery=False, series=None
                         continue
                     else:
                         polling.record_success(db, state_key, now=now)
+                        print("Indexer completed: " + state_key, file=error, flush=True)
             # Acquire only existing, validated Atlas links, regardless of
             # whether a provider's current refresh succeeded. Keep the
             # global queue and acquisition exit status intact.

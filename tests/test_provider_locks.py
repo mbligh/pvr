@@ -43,6 +43,13 @@ class LockIsolationTests(unittest.TestCase):
         with site_lock(self.root, "indexer", "bbc"):
             pass
 
+    def test_youtube_catalogues_have_independent_indexer_locks(self):
+        with site_lock(self.root, "indexer", "youtube"):
+            with site_lock(self.root, "indexer", "youtube:womens-sixnations"):
+                with self.assertRaises(LockBusy):
+                    with site_lock(self.root, "indexer", "youtube:womens-sixnations"):
+                        pass
+
     def test_download_site_serialization_without_global_lock(self):
         with site_lock(self.root, "download", "youtube"):
             with self.assertRaises(LockBusy):

@@ -38,14 +38,16 @@ def evaluate(release, episodes, tolerance_days=2):
 
 
 def run(database, *, apply=False, source=None, tolerance_days=2, verbose=False,
-        stream=sys.stdout, summary_stream=sys.stderr):
+        stream=sys.stdout, summary_stream=sys.stderr, youtube_category="all"):
     episodes = list(database.episodes.find(
         {"series_id": SERIES_ID},
         {"_id": 1, "series_id": 1, "season": 1, "episode": 1,
          "home": 1, "away": 1, "scheduled": 1, "scheduled_date": 1}
     ))
     episodes = [ep for ep in episodes if ep.get("series_id") == SERIES_ID]
-    if source in (None, "youtube"):
+    if source == "youtube" and youtube_category == "womens-sixnations":
+        episodes = []
+    if source in (None, "youtube") and youtube_category != "pwr":
         episodes.extend(ep for ep in database.episodes.find(
             {"series_id": womens_sixnations.SERIES_ID},
             {"_id": 1, "series_id": 1, "season": 1, "episode": 1,
@@ -57,6 +59,9 @@ def run(database, *, apply=False, source=None, tolerance_days=2, verbose=False,
     counts = collections.Counter()
     now = dt.datetime.now(dt.timezone.utc)
     for release in database.releases.find(query):
+        if release.get("source") == "youtube" and youtube_category != "all":
+            if womens_sixnations.is_archive(release) != (youtube_category == "womens-sixnations"):
+                continue
         result = evaluate(release, episodes, tolerance_days=tolerance_days)
         status = result["status"]
         if status == "candidate" and apply:

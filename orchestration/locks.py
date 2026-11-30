@@ -14,9 +14,9 @@ import hashlib
 import os
 from pathlib import Path
 
-from orchestration.source_registry import RUGBY_SOURCES, F1_SOURCES
+from orchestration.source_registry import RUGBY_SOURCES, F1_SOURCES, YOUTUBE_CATEGORY_KEYS
 
-INDEXER_SITES = frozenset((*RUGBY_SOURCES, *F1_SOURCES))
+INDEXER_SITES = frozenset((*RUGBY_SOURCES, *F1_SOURCES, *YOUTUBE_CATEGORY_KEYS.values()))
 DOWNLOAD_SITES = frozenset((*RUGBY_SOURCES, "transfernow"))
 
 
@@ -34,6 +34,8 @@ def _lock(root, filename, description):
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise LockBusy(f"Another {description} is active") from exc
+        if filename.startswith('.pvr-indexer-'):
+            os.utime(handle.fileno(), None)  # Start time while lock is held.
         yield
 
 

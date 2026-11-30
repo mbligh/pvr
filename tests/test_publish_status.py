@@ -35,7 +35,7 @@ class StatusTests(unittest.TestCase):
     def test_snapshot_allowlists_providers_and_safe_fields(self):
         data = status.snapshot(self.db)
         items = {i["id"]: i for i in data["items"]}
-        self.assertEqual(len(items), 7)
+        self.assertEqual(len(items), 8)
         self.assertEqual(items["bbc"]["status"], "success")
         self.assertEqual(items["bbc"]["last_success"], "2026-11-27T00:00:00.000Z")
         self.assertEqual(items["youtube"]["status"], "unknown")
@@ -43,6 +43,19 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(items["rugbypass"]["reason"], "discovery_failed")
         self.assertNotIn("private", str(data))
         self.assertNotIn("rugby24", items)
+
+    def test_running_indexer_reports_held_lock_and_start(self):
+        from orchestration.locks import site_lock
+        root = self.path.parent
+        activity = lambda key: status.local_indexer_start(key, root)
+        key = "youtube:womens-sixnations"
+        with site_lock(root, "indexer", key):
+            rows = {i["id"]: i for i in status.snapshot(
+                self.db, indexer_activity=activity)["items"]}
+            self.assertEqual(rows[key]["status"], "running")
+            self.assertIsNotNone(rows[key]["last_attempt"])
+            self.assertEqual(rows["youtube"]["status"], "unknown")
+        self.assertIsNone(activity(key))
 
     def test_downloaders_keep_independent_results_and_safe_titles(self):
         now = dt.datetime(2026, 11, 28, 19, 0)

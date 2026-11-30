@@ -8,6 +8,8 @@ RUGBY24_CATEGORY_SERIES = {
     "championship": "Rugby_Mens_Championship",
     "sixnations": "Rugby_Mens_6N",
 }
+YOUTUBE_CATEGORY_SERIES = {"pwr": "Rugby_Womens_PWR", "womens-sixnations": "Rugby_Womens_6N"}
+YOUTUBE_CATEGORY_KEYS = {"pwr": "youtube", "womens-sixnations": "youtube:womens-sixnations"}
 SOURCE_SERIES = {
     "bbc": ("Rugby_Womens_PWR",),
     "youtube": ("Rugby_Womens_PWR", "Rugby_Womens_6N"),

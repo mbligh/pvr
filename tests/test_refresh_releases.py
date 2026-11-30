@@ -140,6 +140,16 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(result["youtube"], self.releases["youtube"])
         self.assertEqual(calls, [{"limit": 100, "binary": "yt-dlp"}])
 
+    def test_youtube_category_selects_only_requested_catalogue(self):
+        yt = MagicMock()
+        yt.discover_womens_6n.return_value = self.releases["youtube"]
+        with patch.object(CLI, "load_file", side_effect=[MagicMock(), yt]):
+            result = CLI.discover_sources(("youtube",), youtube_category="womens-sixnations")
+        self.assertEqual(result["youtube"], self.releases["youtube"])
+        yt.discover_womens_6n.assert_called_once_with(limit=100, binary="yt-dlp")
+        yt.discover_pwr.assert_not_called()
+        yt.discover_all.assert_not_called()
+
     def test_rugby24_category_is_forwarded_to_indexer(self):
         fetch = MagicMock(return_value=self.releases["rugby24"])
         out = CLI.discover_sources(("rugby24",), rugby24_pages=1,

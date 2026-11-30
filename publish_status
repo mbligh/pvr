@@ -27,7 +27,8 @@ UTC = dt.timezone.utc
 ENDPOINT = "https://mbligh-actions-status.mbligh.workers.dev/external-status/pvr"
 INDEXERS = (
     ("bbc", "BBC iPlayer"),
-    ("youtube", "YouTube"),
+    ("youtube", "YouTube — PWR"),
+    ("youtube:womens-sixnations", "YouTube — Women’s Six Nations"),
     ("rugbypass", "RugbyPass"),
     ("reddit-teletz", "Reddit / teletz"),
     ("rugby24:prem", "Rugby24 — Premiership"),
@@ -135,7 +136,29 @@ def downloader_snapshot(db, *, activity=None):
     return result
 
 
-def snapshot(db):
+def local_indexer_start(key, root=Path("/data/incoming")):
+    """Report only actively held local locks, never stale lock files."""
+    if key.startswith("rugby24:"):
+        return None  # Shared lock does not identify the active category.
+    lock = Path(root) / (".pvr-indexer-" + key + ".lock")
+    try:
+        fd = os.open(lock, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except OSError:
+        return None
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return dt.datetime.fromtimestamp(os.fstat(fd).st_mtime, UTC)
+        except OSError:
+            return None
+        return None
+    finally:
+        os.close(fd)
+
+
+def snapshot(db, *, indexer_activity=None):
+    indexer_activity = indexer_activity or local_indexer_start
     docs = {row["_id"]: row for row in db.indexer_poll_state.find(
         {"_id": {"$in": [key for key, _ in INDEXERS]}},
         {"last_attempt": 1, "last_success": 1, "failures": 1,
@@ -147,14 +170,15 @@ def snapshot(db):
         if type(failures) is not int or failures < 0:
             raise ValueError("Invalid Atlas failure count")
         last_success = timestamp(row.get("last_success"))
-        status = "failure" if failures else "success" if last_success else "unknown"
+        started = indexer_activity(key)
+        status = "running" if started else "failure" if failures else "success" if last_success else "unknown"
         # Never send raw exception text, paths, URLs, or credentials.
         reason = None
         if failures:
             reason = ("cloudflare_challenge" if row.get("failure_reason") ==
                       "cloudflare_challenge" else "discovery_failed")
         items.append(dict(id=key, name=name, status=status, failures=failures,
-                          last_attempt=timestamp(row.get("last_attempt")),
+                          last_attempt=timestamp(started or row.get("last_attempt")),
                           last_success=last_success,
                           retry_not_before=timestamp(row.get("retry_not_before")),
                           reason=reason))

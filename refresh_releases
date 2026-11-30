@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent
-from orchestration.source_registry import RUGBY_SOURCES, RUGBY24_CATEGORY_SERIES
+from orchestration.source_registry import RUGBY_SOURCES, RUGBY24_CATEGORY_SERIES, YOUTUBE_CATEGORY_KEYS
 from orchestration import polling
 from orchestration.locks import LockBusy, site_lock
 
@@ -61,7 +61,7 @@ def validate_rugby24_category(sources, category):
 
 def discover_sources(sources, *, youtube_limit=100, bbc_pages=10,
                      rugbypass_pages=5, rugby24_pages=2,
-                     rugby24_category=None,
+                     rugby24_category=None, youtube_category="all",
                      rugbypass="~/tools/video/rugbypass",
                      yt_dlp="yt-dlp", bbc_discover=None, yt_discover=None,
                      rp_discover=scan_rugbypass, rugby24_discover=None,
@@ -70,6 +70,8 @@ def discover_sources(sources, *, youtube_limit=100, bbc_pages=10,
         raise ValueError("Provider paging limits are out of range")
     sources = tuple(sources)
     validate_rugby24_category(sources, rugby24_category)
+    if youtube_category not in ("all", *YOUTUBE_CATEGORY_KEYS):
+        raise ValueError("Invalid YouTube category")
     bbc = load_file("pvr_refresh_bbc", "indexers/bbc")
     yt = load_file("pvr_refresh_youtube", "indexers/youtube")
     output = {}
@@ -78,8 +80,9 @@ def discover_sources(sources, *, youtube_limit=100, bbc_pages=10,
             output[source] = (bbc_discover or bbc.discover)(
                 bbc.DEFAULT_BRAND, max_pages=bbc_pages)
         elif source == "youtube":
-            output[source] = (yt_discover or yt.discover_all)(
-                limit=youtube_limit, binary=yt_dlp)
+            scan = {"all": yt.discover_all, "pwr": yt.discover_pwr,
+                    "womens-sixnations": yt.discover_womens_6n}[youtube_category]
+            output[source] = (yt_discover or scan)(limit=youtube_limit, binary=yt_dlp)
         elif source == "rugbypass":
             output[source] = rp_discover(script=rugbypass, pages=rugbypass_pages)
         elif source == "rugby24":
@@ -94,7 +97,7 @@ def discover_sources(sources, *, youtube_limit=100, bbc_pages=10,
 
 def _run_unlocked(database, *, apply=False, sources=SOURCES, youtube_limit=100,
         bbc_pages=10, rugbypass_pages=5, rugby24_pages=2,
-        rugby24_category=None,
+        rugby24_category=None, youtube_category="all",
         rugbypass="~/tools/video/rugbypass", yt_dlp="yt-dlp",
         discover=discover_sources, output=sys.stdout):
     sources = tuple(dict.fromkeys(sources))
@@ -118,6 +121,7 @@ def _run_unlocked(database, *, apply=False, sources=SOURCES, youtube_limit=100,
                        rugbypass_pages=rugbypass_pages,
                        rugby24_pages=rugby24_pages,
                        rugby24_category=rugby24_category,
+                       youtube_category=youtube_category,
                        rugby24_cached=rugby24_cached,
                        rugbypass=rugbypass, yt_dlp=yt_dlp)
     indexer = load_file("pvr_refresh_index_releases", "index_releases")
@@ -139,6 +143,7 @@ def _run_unlocked(database, *, apply=False, sources=SOURCES, youtube_limit=100,
             indexer.upsert_releases(database, validated[source])
         matched = (matcher.run(database, apply=True,
                                source=sources[0] if len(sources) == 1 else None,
+                               youtube_category=youtube_category,
                                stream=io.StringIO(), summary_stream=io.StringIO())
                    if any(s in ("bbc", "youtube", "rugbypass") for s in sources)
                    else None)
@@ -195,7 +200,7 @@ def _run_unlocked(database, *, apply=False, sources=SOURCES, youtube_limit=100,
 
 def run(database, *, apply=False, sources=SOURCES, youtube_limit=100,
         bbc_pages=10, rugbypass_pages=5, rugby24_pages=2,
-        rugby24_category=None,
+        rugby24_category=None, youtube_category="all",
         rugbypass="~/tools/video/rugbypass", yt_dlp="yt-dlp",
         discover=discover_sources, output=sys.stdout, lock_root=None):
     """Hold each provider's indexer lock through discovery and Atlas matching.
@@ -205,17 +210,23 @@ def run(database, *, apply=False, sources=SOURCES, youtube_limit=100,
     """
     sources = tuple(dict.fromkeys(sources))
     validate_rugby24_category(sources, rugby24_category)
+    if youtube_category not in ("all", *YOUTUBE_CATEGORY_KEYS):
+        raise ValueError("Invalid YouTube category")
     with contextlib.ExitStack() as stack:
         if lock_root is not None:
             # Preview also fetches providers; protect every source request.
             # Stable ordering prevents deadlocks for multi-source manual runs.
-            for source in sorted(sources):
-                stack.enter_context(site_lock(lock_root, "indexer", source))
+            keys = set(sources) - {"youtube"}
+            if "youtube" in sources:
+                keys.update(YOUTUBE_CATEGORY_KEYS.values() if youtube_category == "all"
+                            else (YOUTUBE_CATEGORY_KEYS[youtube_category],))
+            for key in sorted(keys):
+                stack.enter_context(site_lock(lock_root, "indexer", key))
         return _run_unlocked(
             database, apply=apply, sources=sources,
             youtube_limit=youtube_limit, bbc_pages=bbc_pages,
             rugbypass_pages=rugbypass_pages, rugby24_pages=rugby24_pages,
-            rugby24_category=rugby24_category,
+            rugby24_category=rugby24_category, youtube_category=youtube_category,
             rugbypass=rugbypass,
             yt_dlp=yt_dlp, discover=discover, output=output)
 
@@ -225,6 +236,7 @@ def main(argv=None):
     parser.add_argument("--source", action="append", choices=SOURCES,
                         help="Provider to refresh (repeatable; default all providers)")
     parser.add_argument("--youtube-limit", type=int, default=100)
+    parser.add_argument("--youtube-category", choices=("all", *YOUTUBE_CATEGORY_KEYS), default="all")
     parser.add_argument("--bbc-pages", type=int, default=10)
     parser.add_argument("--rugbypass-pages", type=int, default=5)
     parser.add_argument("--rugby24-pages", type=int, default=2)
@@ -257,7 +269,7 @@ def main(argv=None):
                 youtube_limit=args.youtube_limit, bbc_pages=args.bbc_pages,
                 rugbypass_pages=args.rugbypass_pages,
                 rugby24_pages=args.rugby24_pages,
-                rugby24_category=args.rugby24_category,
+                rugby24_category=args.rugby24_category, youtube_category=args.youtube_category,
                 rugbypass=args.rugbypass,
                 yt_dlp=args.yt_dlp, apply=args.apply, lock_root=args.lock_root)
     except LockBusy as exc:
