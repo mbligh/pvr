@@ -78,7 +78,7 @@ def discover_sources(sources, *, youtube_limit=100, bbc_pages=10,
             output[source] = (bbc_discover or bbc.discover)(
                 bbc.DEFAULT_BRAND, max_pages=bbc_pages)
         elif source == "youtube":
-            output[source] = (yt_discover or yt.discover_pwr)(
+            output[source] = (yt_discover or yt.discover_all)(
                 limit=youtube_limit, binary=yt_dlp)
         elif source == "rugbypass":
             output[source] = rp_discover(script=rugbypass, pages=rugbypass_pages)

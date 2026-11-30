@@ -308,3 +308,7 @@ expire; there is no guarantee it will work from slagg. Unencrypted HTTP
 requests also expose cookies in transit when the site redirects there.
 The indexer still rejects non-Rugby24 URLs/redirects, failed HTTP requests,
 oversized pages and missing playable embeds.
+
+### Women's Six Nations YouTube archive
+
+The default YouTube refresh also scans `https://www.youtube.com/@TheWomensRugbyArchive/videos` (the same per-catalogue `--youtube-limit`). Only dated uploads from 2026-01-01 onward are indexed as archive candidates. Matching requires a completed video of at least 60 minutes, an explicit Women's Six Nations competition year of 2026 or later, and a unique home/away fixture in that exact season. Upload dates are never treated as match dates. The existing YouTube provider/download lock and polling state are shared with PWR; `--flat` is browsing only for archive releases. Run `./run_rugby --series Rugby_Womens_6N --source youtube --force-discovery --apply` to discover and acquire using the existing worker.

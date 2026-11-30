@@ -10,7 +10,7 @@ RUGBY24_CATEGORY_SERIES = {
 }
 SOURCE_SERIES = {
     "bbc": ("Rugby_Womens_PWR",),
-    "youtube": ("Rugby_Womens_PWR",),
+    "youtube": ("Rugby_Womens_PWR", "Rugby_Womens_6N"),
     "rugbypass": (
         "Rugby_Womens_PWR",
         "Rugby_Mens_Intl",

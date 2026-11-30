@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PWR channel streams and full-match playlist indexer using local yt-dlp.
+"""PWR and Women’s Six Nations YouTube indexer using local yt-dlp.
 
 Resolve metadata for channel streams first, then enumerate the curated full-match
 playlist cheaply and resolve only video IDs absent from the stream listing.
@@ -14,6 +14,9 @@ import sys
 
 DEFAULT_URL = "https://www.youtube.com/@ThePWROfficial/streams"
 FULL_MATCH_PLAYLIST = "https://www.youtube.com/playlist?list=PL6NsZFkjlRqEZH4Pi5o9RoHfIfwzeo04l"
+WOMENS_6N_URL = "https://www.youtube.com/@TheWomensRugbyArchive/videos"
+WOMENS_6N_TITLE = re.compile(r"\bwomen(?:['’]?s)?\s+(?:six|6)\s+nations\b", re.I)
+ARCHIVE_START = dt.date(2026, 1, 1)
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 COMPACT_DATE = re.compile(r"^\d{8}$")
 # A future scheduled livestream can raise an extraction error even with
@@ -158,10 +161,47 @@ def discover_pwr(*, search=None, limit=100, binary="yt-dlp", flat=False,
     return list(found.values())
 
 
+def discover_womens_6n(*, search=None, limit=100, binary="yt-dlp", flat=False,
+                       execute=subprocess.run):
+    """Resolve only likely Six Nations uploads; require a verified upload date."""
+    candidates = discover(WOMENS_6N_URL, search=search, limit=limit,
+                          binary=binary, flat=True, execute=execute)
+    found = []
+    for item in candidates:
+        if not WOMENS_6N_TITLE.search(item["title"]):
+            continue
+        if flat:
+            # Flat browsing is not eligible for archive matching until verified.
+            found.append(item)
+            continue
+        for row in discover("https://www.youtube.com/watch?v=" + item["id"],
+                            search=search, limit=1, binary=binary, execute=execute):
+            metadata = row.get("metadata", {})
+            try:
+                uploaded = dt.datetime.strptime(metadata["upload_date"], "%Y%m%d").date()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if uploaded < ARCHIVE_START:
+                continue
+            row["metadata"] = dict(metadata, catalogue="womens-sixnations-archive")
+            found.append(row)
+    return found
+
+
+def discover_all(*, search=None, limit=100, binary="yt-dlp", flat=False,
+                 execute=subprocess.run):
+    """One provider, two catalogues, one canonical release per video ID."""
+    options = dict(search=search, limit=limit, binary=binary, flat=flat, execute=execute)
+    found = {item["id"]: item for item in discover_pwr(**options)}
+    for item in discover_womens_6n(**options):
+        found[item["id"]] = item
+    return list(found.values())
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url",
-                        help="Override default PWR streams + full-match playlist with one URL")
+                        help="Override default PWR and Women’s Six Nations catalogues with one URL")
     parser.add_argument("--search", help="Case-insensitive video title substring")
     parser.add_argument("--limit", type=int, default=100,
                         help="Maximum listed videos (default 100)")
@@ -175,7 +215,7 @@ def main(argv=None):
         options = {"search": args.search, "limit": args.limit,
                    "binary": args.yt_dlp, "flat": args.flat}
         releases = (discover(args.url, **options) if args.url else
-                    discover_pwr(**options))
+                    discover_all(**options))
     except (ValueError, OSError, RuntimeError) as exc:
         print(f"YouTube indexer: {exc}", file=sys.stderr)
         return 1

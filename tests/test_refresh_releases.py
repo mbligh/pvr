@@ -131,7 +131,7 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(calls[0][-2:], ["--playlist", "37547"])
         self.assertEqual(calls[0][1:5], ["--list-games", "--jsonl", "--pages", "5"])
 
-    def test_youtube_refresh_uses_combined_pwr_indexer(self):
+    def test_youtube_refresh_uses_combined_indexer(self):
         calls = []
         def fake_youtube(**kwargs):
             calls.append(kwargs)

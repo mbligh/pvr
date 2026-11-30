@@ -79,7 +79,7 @@ class PollingTests(unittest.TestCase):
     def test_registry_routes_mens_prem_to_rugby24_only(self):
         self.assertEqual(sources_for("Rugby_Mens_Prem"), ("rugby24",))
         self.assertEqual(sources_for("Rugby_Mens_6N"), ("rugbypass", "rugby24"))
-        self.assertEqual(sources_for("Rugby_Womens_6N"), ("rugbypass",))
+        self.assertEqual(sources_for("Rugby_Womens_6N"), ("youtube", "rugbypass"))
         self.assertEqual(sources_for("Rugby_Womens_PWR"),
                          ("bbc", "youtube", "rugbypass"))
         self.assertEqual(sources_for("Rugby_Mens_Intl"), ("rugbypass",))
