@@ -207,6 +207,34 @@ class AtlasDownloaderTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "2025"):
             self.run_cli()
 
+    def test_youtube_downloads_linked_womens_six_nations_episode(self):
+        series = "Rugby_Womens_6N"
+        episode_id = series + ":sixnations-w6n-2026-france-england"
+        self.db.releases.find_one.return_value = dict(
+            RELEASE, episode_id=episode_id, title="France vs England")
+        self.db.episodes.find_one.return_value = dict(
+            EPISODE, _id=episode_id, series_id=series, season=2026, episode=503)
+        def save(uri, destination, **kwargs):
+            self.assertEqual(uri, URI)
+            pathlib.Path(destination).write_bytes(b"full match")
+            return MEDIA
+        self.assertEqual(self.run_cli()["status"], "ready")
+        result = self.run_cli(apply=True, downloader=save)
+        self.assertEqual(result["status"], "downloaded")
+        registered = self.db.files.update_one.call_args.args[1]["$set"]
+        self.assertEqual(registered["series_id"], series)
+        self.assertEqual(registered["episode_id"], episode_id)
+        self.assertEqual(registered["season"], 2026)
+        self.assertEqual(registered["episode"], 503)
+
+    def test_youtube_rejects_unsupported_series(self):
+        for series in ("Rugby_Mens_6N", "Rugby_Womens_Intl", "Formula_1"):
+            with self.subTest(series=series):
+                self.db.episodes.find_one.return_value = dict(
+                    EPISODE, series_id=series, season=2026)
+                with self.assertRaisesRegex(ValueError, "Only matched"):
+                    self.run_cli()
+
     def test_download_start_is_announced_before_adapter_runs(self):
         import contextlib
         notice = io.StringIO()

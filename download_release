@@ -24,8 +24,6 @@ from downloaders.rugby24 import (download as download_rugby24,
                                  rugby24_id, embed_from_release)
 from downloaders.transfernow_pvr import (download as download_transfernow,
                                         share_from_release, source_id as transfernow_id)
-from matchers.pwr import SERIES_ID
-from matchers.rugbypass import SERIES as INTERNATIONAL_SERIES
 from orchestration.source_registry import series_for
 from orchestration.locks import site_lock
 from downloaders.diagnostics import failure_reason
@@ -35,23 +33,18 @@ def plan(database, uri, destination, *, hostname=None, allow_existing_episode=Fa
     """Return a checked download plan; no changes to DB or filesystem."""
     if uri.startswith("youtube:"):
         youtube_id(uri)
-        expected_series = SERIES_ID
         adapter = "youtube"
     elif uri.startswith("bbc:"):
         bbc_id(uri)
-        expected_series = SERIES_ID
         adapter = "bbc"
     elif uri.startswith("rugbypass:"):
         rugbypass_id(uri)
-        expected_series = (SERIES_ID, *INTERNATIONAL_SERIES)
         adapter = "rugbypass"
     elif uri.startswith("rugby24:"):
         rugby24_id(uri)
-        expected_series = series_for("rugby24")
         adapter = "rugby24"
     elif uri.startswith("reddit-teletz:"):
         transfernow_id(uri)
-        expected_series = "Formula_1"
         adapter = "transfernow"
     else:
         raise ValueError("Unsupported release URI: " + uri)
@@ -81,8 +74,8 @@ def plan(database, uri, destination, *, hostname=None, allow_existing_episode=Fa
     episode = database.episodes.find_one({"_id": episode_id})
     if episode is None:
         raise ValueError(f"No canonical episode record for {episode_id}")
-    allowed_series = (expected_series if isinstance(expected_series, tuple)
-                      else (expected_series,))
+    # Use the same source registry as discovery and acquisition planning.
+    allowed_series = series_for(release['source'])
     if episode.get("series_id") not in allowed_series or not (
             isinstance(episode.get("season"), int) and episode["season"] >= 2025):
         raise ValueError(f"Only matched {allowed_series} episodes from Season_2025 onward are supported")
