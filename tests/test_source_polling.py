@@ -41,6 +41,8 @@ class Database:
         self.files = MagicMock()
         self.indexer_poll_state = MagicMock()
         self.releases = MagicMock()
+        self.jobs = MagicMock()
+        self.jobs.find.return_value = []
         self.releases.find.return_value = []
         self.episodes.find.side_effect = self._episodes
         self.files.find.side_effect = self._files
@@ -225,6 +227,15 @@ class PollingTests(unittest.TestCase):
         self.assertEqual(decisions["rugbypass"]["improving"], 0)
         self.assertEqual(decisions["rugbypass"]["interval_minutes"], 360)
 
+    def test_womens_six_nations_drives_youtube_but_not_bbc_polling(self):
+        ep = episode("Rugby_Womens_6N", NOW - dt.timedelta(minutes=20))
+        db = Database([ep])
+        decisions, missing = self.check(db)
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(decisions["youtube"]["missing"], 1)
+        self.assertEqual(decisions["rugbypass"]["missing"], 1)
+        self.assertEqual(decisions["bbc"]["missing"], 0)
+
     def test_first_usable_release_moves_every_compatible_source_to_hourly(self):
         ep = episode("Rugby_Womens_PWR", NOW - dt.timedelta(minutes=20))
         db = Database([ep])
@@ -380,7 +391,7 @@ class PollingTests(unittest.TestCase):
              "metadata": {"duration": 12}},
         ):
             with self.subTest(release=release):
-                db.releases.find.return_value = [release]
+                db.releases.find.return_value = [dict(release, _id="reddit-teletz:verified")]
                 decisions, _ = self.check(db, sources=("reddit-teletz",))
                 self.assertTrue(decisions["reddit-teletz"]["due"])
 
