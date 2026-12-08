@@ -325,3 +325,5 @@ After applying, publish the authoritative Atlas calendars through the existing
 `mbligh/calendar/build_rugby_calendars --apply --publish` workflow when desired.
 
 The same duplicate cleanup covers the 2027 men's Six Nations entries (legacy `6N:` prefix), whose fixtures are already owned by `Rugby_Mens_6N`. The scheduler removes these from its source snapshot and checks for linked files, releases and jobs before deleting stale Atlas episodes.
+
+WXV off-season: a successful World Rugby scan containing other competitions but no WXV matches is a valid zero-fixture poll. Previously accepted WXV events remain in the merged snapshot. A globally empty feed still fails, as does an empty final WXV catalogue.

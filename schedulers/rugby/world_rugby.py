@@ -88,12 +88,14 @@ def fetch_world_rugby(group, now=None):
     sport, allowed = COMPETITIONS[group]
     today = (now or dt.datetime.now(dt.timezone.utc)).date()
     matches = {}
+    saw_other_matches = False
     for start, end in months(today):
         page = 0
         while True:
             payload = request_page(start, end, page)
             info = payload["pageInfo"]
             for match in payload["content"]:
+                saw_other_matches = True
                 if match.get("sport") != sport:
                     continue
                 if competition_base(match.get("competition")) not in allowed:
@@ -104,7 +106,11 @@ def fetch_world_rugby(group, now=None):
             page += 1
             if page >= info["numPages"]:
                 break
-    if not matches:
+    # WXV is seasonal: once October rolls out of the lookback window,
+    # the next tournament may not yet be published. An otherwise populated
+    # World Rugby feed can legitimately contain zero WXV matches.
+    # The merger retains all accepted fixtures absent explicit cancellations.
+    if not matches and not (group == "wxv" and saw_other_matches):
         raise ValueError(f"No {group} fixtures returned; preserving previous calendar")
     result = Calendar()
     result.add("prodid", "-//mbligh/calendar//World Rugby fixtures//EN")
