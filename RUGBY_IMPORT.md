@@ -11,7 +11,7 @@ The rugby scraping, spoiler filtering, numbering and NFO helpers originally copi
   The series slug `Rugby_Womens_WXV`, folder `Rugby_Womens_WXV`, canonical
   showtitle and original match/calendar UIDs remain unchanged.
 - Investec Champions Cup (Rugby_Mens_Championship): epcr.py uses the official EPCR RugbyViz/InCrowd fixture API (competition 1008). The 2026/27 campaign uses season code 202601. Only real team pairings are scheduled; unassigned knockout placeholders are skipped. Official match IDs are retained in external_ids.epcr. Public browser client headers can be overridden via EPCR_APP_ID, EPCR_API_KEY, EPCR_REALM if they rotate. The schedule-only adapter allows previously unknown *current-season* completed fixtures (e.g. October 2026 round one) to be imported as Missing without scores. Existing imported fixtures remain frozen after kickoff. This does not fetch previous EPCR seasons.
-- PWR: pwr.py
+- PWR: pwr.py uses the public fixture JSON endpoint with the official website's public `X-PWR-Key` client header. `PWR_CLIENT_KEY` optionally overrides a rotated public client key.
 - Gallagher PREM: the official RugbyViz/InCrowd match API is the sole live source for Rugby_Mens_Prem. The public website X-APP-ID, X-API-KEY, and X-REALM client headers are included in the adapter; PREM_APP_ID, PREM_API_KEY and PREM_REALM are optional overrides if the public key rotates.
 - Men's and Women's Six Nations (Rugby_Mens_6N, Rugby_Womens_6N): the shared
   mens_six_nations.py adapter fetches the official public SDP match API,

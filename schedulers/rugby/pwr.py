@@ -5,11 +5,24 @@ result descriptions or other potentially spoiler-bearing API fields.
 """
 import datetime as dt
 import json
+import os
+import urllib.parse
 import urllib.request
 from icalendar import Calendar, Event
 
+# Public client key published in the official PWR website's JavaScript.
+PUBLIC_CLIENT_KEY = "cd8c7974abcffb884a29f5e0bb608c0e"
+
+
 def fetch_pwr(url):
-    request = urllib.request.Request(url, headers={"User-Agent": "calendar-spoiler-filter/1.0", "Accept": "application/json"})
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or parsed.netloc != "www.thepwr.com":
+        raise ValueError("Unexpected PWR fixture endpoint")
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "calendar-spoiler-filter/1.0",
+        "Accept": "application/json",
+        "X-PWR-Key": os.environ.get("PWR_CLIENT_KEY") or PUBLIC_CLIENT_KEY,
+    })
     with urllib.request.urlopen(request, timeout=45) as response:
         payload = json.load(response)
     fixtures = payload["data"]

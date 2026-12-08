@@ -70,3 +70,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - Each live applied fixture fetch records independent health in `calendar_poll_state` (nine rugby feeds and Formula 1): attempt, success/failure, consecutive failures, last successful fixture/session count and running marker. Previews, offline imports and saved input do not change health. A running marker older than two hours is activity unknown, not proof of live work. `publish_status` includes these rows in the existing signed PVR snapshot. Fetch success is distinct from subsequent batch persistence; no cron schedule is inferred from timestamps.
 
 - WXV seasonal polling accepts zero matching fixtures when the full World Rugby scan succeeds and contains other matches; the existing merger preserves accepted fixtures. A globally empty feed or empty final WXV catalogue still fails validation. Other competition empty-feed guards remain unchanged.
+
+- PWR fixture requests send the official website's public `X-PWR-Key` client header (optional `PWR_CLIENT_KEY` override for rotation), restricted to the official HTTPS host. Existing fixture conversion remains unchanged.
