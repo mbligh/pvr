@@ -1,10 +1,8 @@
 """Official, score-free men's and women's Six Nations fixtures (2026 onward).
 
-Read the public server-rendered fixture cards at sixnationsrugby.com. Their
-Next.js payload also provides UTC kickoffs for upcoming matches. Completed
-cards omit kickoff timestamps; their report link slugs contain kickoff times,
-venue-local for men and UTC for women. Previously accepted past events are
-frozen by the calendar merge.
+Fetch the official schedule JSON from sdp.sixnationsrugby.com. The legacy
+HTML parser is retained for compatibility. Previously accepted past events
+are frozen by the calendar merge.
 
 No results, scores, standings, or match-report data are copied into events.
 """
@@ -23,6 +21,8 @@ from icalendar import Calendar, Event
 BASE = "https://www.sixnationsrugby.com/en/m6n/fixtures/"
 WOMENS_BASE = "https://www.sixnationsrugby.com/en/w6n/fixtures/"
 COMPETITIONS = {"m6n": (BASE, "Men's"), "w6n": (WOMENS_BASE, "Women's")}
+API = "https://sdp.sixnationsrugby.com/api/v1/matches"
+COMP_IDS = {"m6n": 1055, "w6n": 1106}
 MIN_YEAR = 2026
 UTC = dt.timezone.utc
 TEAMS = {"england": "England", "france": "France", "ireland": "Ireland",
@@ -245,6 +245,10 @@ def convert_fixtures(html, *, year, competition):
             "kickoff": kickoff, "venue": card["venue"].strip(),
             "uid": f"sixnations-{competition}-{year}-{home}-{away}@mbligh.github.io",
         })
+    return _calendar(matches, label, womens)
+
+
+def _calendar(matches, label, womens):
     _validate(matches)
     calendar = Calendar()
     calendar.add("prodid", f"-//mbligh/pvr//Official {label} Six Nations//EN")
@@ -304,43 +308,86 @@ def preserve_uids(source, previous):
     return source
 
 
-def fetch_fixtures(*, now, competition):
-    """Fetch current and following calendar years, never before 2026.
+def convert_api_fixtures(payload, *, year, competition):
+    """Project only schedule fields from the official competition feed."""
+    if year < MIN_YEAR or competition not in COMP_IDS:
+        raise ValueError("Unsupported Six Nations season or competition")
+    if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+        raise ValueError("Invalid Six Nations API response")
+    pagination = payload.get("pagination")
+    if not isinstance(pagination, dict) or pagination.get("_next"):
+        raise ValueError("Incomplete Six Nations API pagination")
+    womens = competition == "w6n"
+    matches = []
+    ids = set()
+    for row in payload["data"]:
+        if (not isinstance(row, dict) or row.get("compId") != COMP_IDS[competition]
+                or row.get("seasonId") != year * 100):
+            raise ValueError("Unexpected Six Nations competition/season")
+        match_id = row.get("matchId")
+        if type(match_id) is not int or match_id <= 0 or match_id in ids:
+            raise ValueError("Invalid or duplicate official Six Nations match ID")
+        ids.add(match_id)
+        if row.get("matchStatus") not in ("fixture", "result") or row.get("tbc") == 1:
+            raise ValueError("Unconfirmed Six Nations fixture")
+        teams = []
+        for side in ("homeTeam", "awayTeam"):
+            team = row.get(side)
+            name = team.get("name") if isinstance(team, dict) else None
+            valid = {value + (" Women" if womens else ""): key
+                     for key, value in TEAMS.items()}
+            if name not in valid:
+                raise ValueError("Unexpected Six Nations team")
+            teams.append(valid[name])
+        home, away = teams
+        if home == away:
+            raise ValueError("Identical Six Nations teams")
+        raw = row.get("kickoff")
+        if not isinstance(raw, str):
+            raise ValueError("Missing official Six Nations kickoff")
+        kickoff = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        if kickoff.tzinfo is None or kickoff.astimezone(UTC).year != year:
+            raise ValueError("Invalid official Six Nations kickoff")
+        round_no = row.get("round")
+        if type(round_no) is not int or not 1 <= round_no <= 5:
+            raise ValueError("Invalid official Six Nations round")
+        venue = row.get("venue")
+        venue = venue.get("name") if isinstance(venue, dict) else ""
+        matches.append(dict(home=TEAMS[home], away=TEAMS[away], round=round_no,
+                            kickoff=kickoff.astimezone(UTC),
+                            venue=venue.strip() if isinstance(venue, str) else "",
+                            uid=f"sixnations-{competition}-{year}-{home}-{away}@mbligh.github.io"))
+    return _calendar(matches, COMPETITIONS[competition][1], womens)
 
-    An as-yet-unpublished next season may be absent. A partially published
-    season fails validation rather than silently deleting/renumbering matches.
-    Each run performs at most two requests.
-    """
-    base, label = COMPETITIONS[competition]
+
+def fetch_fixtures(*, now, competition):
+    """Fetch the current and following seasons from the official fixture API."""
+    _, label = COMPETITIONS[competition]
     current = max(MIN_YEAR, now.astimezone(UTC).year)
     combined = Calendar()
     combined.add("prodid", f"-//mbligh/pvr//Official {label} Six Nations//EN")
     combined.add("version", "2.0")
     for year in (current, current + 1):
-        url = base + f"{year}00"
-        request = urllib.request.Request(url, headers={
-            "User-Agent": "mbligh-pvr/1.0",
-            "Accept": "text/html",
+        query = urllib.parse.urlencode({"compId": COMP_IDS[competition],
+                                       "seasonId": year * 100, "_limit": 100})
+        request = urllib.request.Request(API + "?" + query, headers={
+            "User-Agent": "mbligh-pvr/1.0", "Accept": "application/json",
         })
         try:
             with urllib.request.urlopen(request, timeout=45) as response:
-                page = response.read().decode("utf-8")
+                payload = json.loads(response.read())
         except urllib.error.HTTPError as exc:
             if year > current and exc.code == 404:
                 continue
-            raise RuntimeError(f"Six Nations fixtures HTTP {exc.code} ({year})") from exc
+            raise RuntimeError(f"Six Nations {competition} fixtures HTTP {exc.code} ({year})") from exc
         try:
-            season = convert_fixtures(page, year=year, competition=competition)
+            season = convert_api_fixtures(payload, year=year, competition=competition)
         except ValueError as exc:
-            # A future year may have a valid page shell before its fixtures
-            # are published; do not treat a partly published season as safe.
             if year > current and str(exc) == "Incomplete Six Nations season: 0/15 fixtures":
                 continue
-            raise
+            raise ValueError(f"Six Nations {competition} {year}: {exc}") from exc
         for event in season.walk("VEVENT"):
             combined.add_component(event)
-    if not combined.walk("VEVENT"):
-        raise ValueError("No official Six Nations fixtures")
     return combined
 
 

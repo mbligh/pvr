@@ -14,17 +14,12 @@ The rugby scraping, spoiler filtering, numbering and NFO helpers originally copi
 - PWR: pwr.py
 - Gallagher PREM: the official RugbyViz/InCrowd match API is the sole live source for Rugby_Mens_Prem. The public website X-APP-ID, X-API-KEY, and X-REALM client headers are included in the adapter; PREM_APP_ID, PREM_API_KEY and PREM_REALM are optional overrides if the public key rotates.
 - Men's and Women's Six Nations (Rugby_Mens_6N, Rugby_Womens_6N): the shared
-  mens_six_nations.py adapter fetches the official /en/m6n/fixtures/YYYY00 and
-  /en/w6n/fixtures/YYYY00 pages, starting with 2026 and
-  refreshing the current and following years (at most two requests). It reads
-  only the complete five-round, 15-fixture schedule, strips all results and
-  scores, validates each team's round-robin coverage and extracts UTC kickoffs
-  from the site's server-rendered fixture data. Completed matches in any supported season use
-  fixture URL times where the source no longer renders timestamps (venue-local
-  for men, UTC for women). This fallback is restricted to report links;
-  upcoming fixtures still require explicit UTC kickoff metadata. Existing
-  accepted past kickoffs remain frozen. For 2027 women's fixtures without titles, validated
-  competition-specific links and UTC times are accepted; TBD venues are omitted.
+  mens_six_nations.py adapter fetches the official public SDP match API,
+  competition IDs 1055 and 1106 and season IDs YYYY00, starting with 2026
+  and refreshing the current and following years (at most two requests).
+  Complete five-round, 15-fixture schedules are validated, with explicit
+  timezone-aware kickoffs and no result or score fields retained. TBD venues
+  are omitted. Previously accepted past kickoffs remain frozen.
   Existing third-party ICS UIDs are reconciled by year/home/away, so Atlas
   episode IDs, recordings and stored numbering survive the source migration.
   Unknown current-season completed fixtures may be added from score-free
