@@ -25,6 +25,7 @@ class StatusTests(unittest.TestCase):
                       "failure_reason": "secret at /private/path"},
                      {"_id": "rugby24", "failures": 99}]
         self.db.indexer_poll_state.find.side_effect = lambda *a, **k: self.rows
+        self.db.calendar_poll_state.find.return_value = []
         self.db.jobs.find_one.return_value = None
         self.db.episodes.find_one.return_value = None
         self.tmp = tempfile.TemporaryDirectory()
@@ -43,6 +44,19 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(items["rugbypass"]["reason"], "discovery_failed")
         self.assertNotIn("private", str(data))
         self.assertNotIn("rugby24", items)
+
+    def test_calendar_status_preserves_success_and_failure(self):
+        at = dt.datetime(2026, 11, 27)
+        self.db.calendar_poll_state.find.return_value = [
+            {"_id": "Formula_1", "last_attempt": at, "last_success": at,
+             "last_failure": at, "failures": 1, "fixtures": 20, "reason": "private"},
+            {"_id": "Rugby_Mens_Intl", "last_attempt": at, "running": True}]
+        rows = {c["id"]: c for c in status.calendar_snapshot(self.db)}
+        self.assertEqual(len(rows), 10)
+        self.assertEqual(rows["Formula_1"]["status"], "failure")
+        self.assertEqual(rows["Formula_1"]["fixtures"], 20)
+        self.assertEqual(rows["Rugby_Mens_Intl"]["reason"], "activity_unknown")
+        self.assertNotIn("private", str(rows))
 
     def test_running_indexer_reports_held_lock_and_start(self):
         from orchestration.locks import site_lock

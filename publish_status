@@ -22,6 +22,7 @@ import urllib.request
 
 from orchestration.polling import database_connection
 from downloaders.diagnostics import failure_reason
+from schedulers.calendar_status import CALENDARS
 
 UTC = dt.timezone.utc
 ENDPOINT = "https://mbligh-actions-status.mbligh.workers.dev/external-status/pvr"
@@ -157,6 +158,33 @@ def local_indexer_start(key, root=Path("/data/incoming")):
         os.close(fd)
 
 
+def calendar_snapshot(db):
+    rows = {row["_id"]: row for row in db.calendar_poll_state.find(
+        {"_id": {"$in": [key for key, _ in CALENDARS]}})}
+    items = []
+    for key, name in CALENDARS:
+        row = rows.get(key, {})
+        running = row.get("running", False)
+        attempt = row.get("last_attempt")
+        if running and attempt:
+            # A crash can leave a running marker; do not assert it is still live.
+            age = dt.datetime.now(UTC) - (attempt if attempt.tzinfo else attempt.replace(tzinfo=UTC))
+            overdue = age > dt.timedelta(hours=2)
+        else:
+            overdue = False
+        failures = row.get("failures", 0)
+        status = ("unknown" if overdue else "running" if running else
+                  "failure" if failures else "success" if row.get("last_success") else "unknown")
+        items.append(dict(id=key, name=name, status=status, failures=failures,
+                          last_attempt=timestamp(attempt),
+                          last_success=timestamp(row.get("last_success")),
+                          last_failure=timestamp(row.get("last_failure")),
+                          fixtures=row.get("fixtures"),
+                          reason="activity_unknown" if overdue else
+                          "calendar_fetch_failed" if failures else None))
+    return items
+
+
 def snapshot(db, *, indexer_activity=None):
     indexer_activity = indexer_activity or local_indexer_start
     docs = {row["_id"]: row for row in db.indexer_poll_state.find(
@@ -183,7 +211,7 @@ def snapshot(db, *, indexer_activity=None):
                           retry_not_before=timestamp(row.get("retry_not_before")),
                           reason=reason))
     return {"version": 1, "group": "pvr", "title": "PVR — Indexers", "items": items,
-            "downloaders": downloader_snapshot(db)}
+            "downloaders": downloader_snapshot(db), "calendars": calendar_snapshot(db)}
 
 
 def encode(data):

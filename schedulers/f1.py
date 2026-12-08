@@ -19,6 +19,7 @@ import xml.etree.ElementTree as ET
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import f1_data
+from .calendar_status import track_fetch
 
 UTC = dt.timezone.utc
 SERIES_ID = "Formula_1"
@@ -235,11 +236,24 @@ def main(argv=None):
     if args.jsonl and args.apply:
         parser.error("--jsonl and --apply are mutually exclusive")
     year = args.year or dt.datetime.now(UTC).year
-    try:
+    def fetch_episodes():
         source = read_source(args.input, year)
         if args.year is not None and str(source.get("season")) != str(args.year):
             raise ValueError(f"Expected season {args.year}, received {source.get('season')}")
-        episodes = build_episodes(source)
+        return build_episodes(source)
+
+    try:
+        if args.apply and args.input is None:
+            uri = os.getenv("MONGODB_URI") or (pathlib.Path.home() / ".mongodb" / "pvr").read_text(
+                encoding="utf-8").strip()
+            if not uri:
+                raise ValueError("Empty MongoDB URI")
+            from pymongo import MongoClient
+            with MongoClient(uri, serverSelectionTimeoutMS=15000) as client:
+                client.admin.command("ping")
+                episodes = track_fetch(client[args.database], SERIES_ID, fetch_episodes, len)
+        else:
+            episodes = fetch_episodes()
         if args.jsonl:
             for ep in episodes:
                 print(json.dumps(ep, ensure_ascii=False,

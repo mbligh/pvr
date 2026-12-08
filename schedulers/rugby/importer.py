@@ -22,6 +22,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 RUGBY_DIR = pathlib.Path(__file__).resolve().parent
 
 from icalendar import Calendar
+from schedulers.calendar_status import track_fetch
 from . import filter as calendar_filter
 from . import plex_nfo
 from .pwr import fetch_pwr
@@ -144,8 +145,8 @@ def fetch_calendar(entry, now):
     return calendar_filter.fetch(url)
 
 
-def build_catalogue(db, config, now, refresh, *, backfill_prem_2026=False):
-    """Build in memory first. No Atlas writes until ALL source parsing/numbering succeeds."""
+def build_catalogue(db, config, now, refresh, *, backfill_prem_2026=False, track_status=False):
+    """Build in memory first. No fixture writes until ALL source parsing/numbering succeeds."""
     if backfill_prem_2026 and not refresh:
         raise ValueError("Historical PREM backfill requires live official fixture refresh")
     config = json.loads(json.dumps(config))
@@ -184,7 +185,9 @@ def build_catalogue(db, config, now, refresh, *, backfill_prem_2026=False):
             else:
                 previous = read_snapshot(db, slug)
             if refresh:
-                source = fetch_calendar(entry, now)
+                source = track_fetch(db if track_status else None, slug,
+                                     lambda: fetch_calendar(entry, now),
+                                     lambda cal: len(cal.walk("VEVENT")))
                 if slug == "Rugby_Mens_Prem":
                     source, prem_metadata = reconcile_uids(source, previous)
                 if slug in ("Rugby_Mens_6N", "Rugby_Womens_6N"):
@@ -452,7 +455,8 @@ def main(argv=None):
             assert_migrated(db)
         kwargs = {"backfill_prem_2026": True} if args.backfill_prem_2026 else {}
         snapshots, manifest, episodes = build_catalogue(
-            db, config, now, refresh=not args.no_refresh, **kwargs
+            db, config, now, refresh=not args.no_refresh,
+            **({"track_status": True} if args.apply and not args.no_refresh else {}), **kwargs
         )
         prem_plan = prem_history.validate_plan(db, episodes) if args.backfill_prem_2026 else None
         if db is not None and not args.apply:
