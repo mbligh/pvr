@@ -65,6 +65,26 @@ def page(year=2027, *, missing=False, rsc=True, rsc_times=True, include_scores=F
     return "".join(markup)
 
 
+def api_response(year, competition="m6n"):
+    suffix = " Women" if competition == "w6n" else ""
+    rows = []
+    for round_no, games in enumerate(ROUNDS, 1):
+        for home, away in games:
+            rows.append({
+                "compId": 1106 if suffix else 1055,
+                "seasonId": year * 100,
+                "matchId": len(rows) + 1,
+                "matchStatus": "result" if year == 2026 else "fixture",
+                "homeTeam": {"name": home + suffix},
+                "awayTeam": {"name": away + suffix},
+                "kickoff": f"{year}-{DATES[round_no - 1]}T20:10:00Z",
+                "round": round_no,
+                "venue": {"name": "TBD" if suffix else "Aviva Stadium"},
+                "homeScore": 32, "awayScore": 18,
+            })
+    return io.BytesIO(json.dumps({"data": rows, "pagination": {}}).encode())
+
+
 def matches(cal):
     return list(cal.walk("VEVENT"))
 
@@ -179,15 +199,16 @@ class OfficialMensSixNationsTests(unittest.TestCase):
         def get(request, timeout=None):
             url = request.full_url
             requested.append(url)
-            if url.endswith("202700"):
+            if "seasonId=202700" in url:
                 raise urllib.error.HTTPError(url, 404, "Not published", {}, None)
-            return io.BytesIO(page(2026).encode("utf-8"))
+            return api_response(2026)
 
         with patch.object(official.urllib.request, "urlopen", side_effect=get):
             source = official.fetch_mens(now=dt.datetime(2026, 11, 24, tzinfo=UTC))
         self.assertEqual(len(matches(source)), 15)
         self.assertEqual(requested, [
-            official.BASE + "202600", official.BASE + "202700"])
+            official.API + "?compId=1055&seasonId=202600&_limit=100",
+            official.API + "?compId=1055&seasonId=202700&_limit=100"])
 
     def womens_page(self, year=2027, *, titles=True, rsc_times=True):
         import re
@@ -229,12 +250,12 @@ class OfficialMensSixNationsTests(unittest.TestCase):
     def test_womens_fetch_and_uid_reconciliation(self):
         now = dt.datetime(2026, 11, 24, tzinfo=UTC)
         with patch.object(official.urllib.request, "urlopen", side_effect=[
-                io.BytesIO(self.womens_page(2026, rsc_times=False).replace("/build-up", "/report").encode()),
-                io.BytesIO(self.womens_page().encode())]) as get:
+                api_response(2026, "w6n"), api_response(2027, "w6n")]) as get:
             source = official.fetch_womens(now=now)
         self.assertEqual(len(matches(source)), 30)
         self.assertEqual([c.args[0].full_url for c in get.call_args_list],
-                         [official.WOMENS_BASE + "202600", official.WOMENS_BASE + "202700"])
+                         [official.API + "?compId=1106&seasonId=202600&_limit=100",
+                          official.API + "?compId=1106&seasonId=202700&_limit=100"])
         old = Calendar()
         event = Event()
         event.add("uid", "previous-womens-uid")
