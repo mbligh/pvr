@@ -8,6 +8,7 @@ import datetime as dt
 from email.utils import parsedate_to_datetime
 import json
 import sys
+from .players import sync_players
 import time
 from urllib.error import HTTPError
 
@@ -124,6 +125,8 @@ def process(database, selected, *, apply=False, delays=None,
         try:
             record = adapter.normalize(adapter.fetch(fixture), episode, now=utc(clock()))
             updated = adapter.upsert(database, record)
+            collection = {"pwr": "pwr_lineups", "prem": "prem_lineups", "world": "world_rugby_lineups"}[provider]
+            sync_players(database, [(collection, record)], apply=True)
             updated_count += bool(updated)
             print(json.dumps({
                 "provider": provider, "series_id": episode["series_id"],
