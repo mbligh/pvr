@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .data import SERIES, event_time
+from schedulers.rugby.players import player_key, BASE
 
 ID = re.compile(r"(Rugby_[A-Za-z0-9_]+)-s([0-9]{4})e([0-9]{3,4})")
 COLLECTIONS = {"Rugby_Womens_PWR": "pwr_lineups", "Rugby_Mens_Prem": "prem_lineups"}
@@ -48,6 +49,15 @@ def load_match(db, identifier):
     collection = COLLECTIONS.get(series, "world_rugby_lineups")
     lineup = db[collection].find_one({"_id": event["_id"]},
         {"home": 1, "away": 1, "source": 1, "url": 1}) or {}
+    if lineup.get("home") or lineup.get("away"):
+        keys = {player_key(series, p) for side in ("home", "away")
+                for p in lineup.get(side, [])} - {None}
+        bios = {p["_id"]: p.get("rugbypass_url") for p in db["players"].find(
+            {"_id": {"$in": sorted(keys)}}, {"rugbypass_url": 1})}
+        lineup = dict(lineup)
+        for side in ("home", "away"):
+            lineup[side] = [dict(p, rugbypass_url=bios.get(player_key(series, p)))
+                            for p in lineup.get(side, [])]
     return event, lineup
 
 
@@ -69,7 +79,11 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
     def player(p):
         if not p:
             return "—"
-        return esc(p["name"]) + (" (c)" if p.get("captain") else "")
+        name = esc(p["name"])
+        url = p.get("rugbypass_url")
+        if isinstance(url, str) and re.fullmatch(re.escape(BASE) + r"[^/?#\s]+/", url):
+            name = f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{name}</a>'
+        return name + (" (c)" if p.get("captain") else "")
     rows = []
     if home or away:
         for n in range(1, 24):
