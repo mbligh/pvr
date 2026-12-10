@@ -108,16 +108,22 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
   .tab-row { padding-bottom: 6px; }
 }
 
-.match-page { max-width: 1200px; }
+.match-page { max-width: 1300px; }
 .match-page section { margin-top: 24px; padding: 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; }
-/* Override the seven-column dashboard widths for the three-column team sheet. */
+/* Override the seven-column dashboard widths for the team sheet with a dedicated gutter. */
 .match-page section { overflow-x: auto; }
-.match-page table { width: 100%; min-width: 960px; table-layout: fixed; }
+.match-page table { width: 100%; min-width: 1060px; table-layout: fixed; }
 .match-page thead th:nth-child(1), .match-page tbody td:first-child {
   width: 64px; text-align: center; white-space: nowrap; padding-inline: 10px;
 }
-.match-page thead th:nth-child(2), .match-page thead th:nth-child(3) {
-  width: calc((100% - 64px) / 2);
+.match-page thead th:nth-child(2), .match-page thead th:nth-child(4) {
+  width: calc((100% - 164px) / 2);
+}
+.match-page .team-gap {
+  width: 100px;
+  padding: 0;
+  background: var(--bg);
+  border: 0;
 }
 .match-page th, .match-page td {
   white-space: nowrap; overflow-wrap: normal; word-break: normal;
@@ -129,7 +135,8 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
 /* Reserve the same circular headshot slot even when no image is known. */
 .match-page .match-player {
   display: grid;
-  grid-template-columns: 72px minmax(0, 1fr) auto;
+  grid-template-columns: 72px minmax(0, max-content) auto;
+  justify-content: start;
   align-items: center;
   gap: 10px;
   min-height: 72px;
@@ -154,7 +161,7 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
   overflow-wrap: break-word;
 }
 .match-page .player-international {
-  text-align: right;
+  text-align: left;
   color: var(--muted);
   font-size: 12px;
   white-space: normal;
