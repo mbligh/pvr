@@ -27,3 +27,47 @@ if ("IntersectionObserver" in window) {
 } else {
   pending.forEach((cell) => inspect(cell));
 }
+
+/* Right-click a player without changing normal RugbyPass navigation. */
+let playerMenu;
+function closePlayerMenu() {
+  if (playerMenu) playerMenu.remove();
+  playerMenu = null;
+}
+document.addEventListener("contextmenu", (event) => {
+  const target = event.target.closest("[data-player-edit]");
+  if (!target) return;
+  event.preventDefault();
+  closePlayerMenu();
+  const menu = document.createElement("div");
+  menu.className = "player-context-menu";
+  menu.setAttribute("role", "menu");
+  const edit = document.createElement("a");
+  edit.href = target.dataset.playerEdit;
+  edit.textContent = "Edit player";
+  menu.append(edit);
+  if (target.href !== edit.href) {
+    const external = document.createElement("a");
+    external.href = target.href;
+    external.target = "_blank";
+    external.rel = "noopener noreferrer";
+    external.textContent = "Open RugbyPass profile";
+    menu.append(external);
+  }
+  const refresh = document.createElement("a");
+  refresh.href = edit.href + "#refresh";
+  refresh.textContent = "Refresh player metadata";
+  menu.append(refresh);
+  document.body.append(menu);
+  playerMenu = menu;
+  menu.style.left = Math.max(0, Math.min(event.clientX, innerWidth - menu.offsetWidth)) + "px";
+  menu.style.top = Math.max(0, Math.min(event.clientY, innerHeight - menu.offsetHeight)) + "px";
+  edit.focus();
+});
+document.addEventListener("click", (event) => {
+  if (playerMenu && !playerMenu.contains(event.target)) closePlayerMenu();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closePlayerMenu();
+});
+window.addEventListener("scroll", closePlayerMenu);

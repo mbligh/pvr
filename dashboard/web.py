@@ -1,16 +1,23 @@
 """Local-only PVR HTML dashboard with lazy read-only ffprobe quality details."""
 import datetime as dt
 import html
+import hashlib
+import hmac
+import secrets
+from types import SimpleNamespace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import sys
 import threading
+import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from inventory.scan import probe_video
 from .data import DashboardData, SERIES, filesize, quality
 from .match import load_match, render_match
+from .player_edit import FIELDS, find_player, render_editor, player_update
+from schedulers.rugby.rugbypass_profiles import run as refresh_player
 
 
 def esc(text):
@@ -176,6 +183,14 @@ def make_handler(data, *, quality_lookup=None, now_fn=None):
     lookup = quality_lookup or QualityLookup(data)
     clock = now_fn or (lambda: dt.datetime.now(dt.timezone.utc))
     directory = Path(__file__).parent
+    secret = secrets.token_bytes(32)
+    refresh_lock = threading.Lock()
+    last_refresh = [float("-inf")]
+
+    def token(player):
+        value = json.dumps([player["_id"], player.get("manual_revision", 0),
+                            {k: player.get(k) for k in FIELDS}], sort_keys=True, default=str)
+        return hmac.new(secret, value.encode(), hashlib.sha256).hexdigest()
 
     class Handler(BaseHTTPRequestHandler):
         def send(self, content, mime, *, status=200):
@@ -190,7 +205,7 @@ def make_handler(data, *, quality_lookup=None, now_fn=None):
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; style-src 'self'; "
                              "script-src 'self'; connect-src 'self'; img-src 'self' https://eu-cdn.rugbypass.com; "
-                             "base-uri 'none'; frame-ancestors 'none'")
+                             "base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
             self.end_headers()
             self.wfile.write(payload)
 
@@ -227,6 +242,13 @@ def make_handler(data, *, quality_lookup=None, now_fn=None):
                                             timezone=data.timezone, updated_at=now)
                     self.send(html_page, "text/html; charset=utf-8")
                     return
+                if path.startswith("/player/"):
+                    player = find_player(data.database, path)
+                    if player is None:
+                        self.send("Player not found", "text/plain; charset=utf-8", status=404)
+                    else:
+                        self.send(render_editor(player, token(player)), "text/html; charset=utf-8")
+                    return
                 if path.startswith("/match/"):
                     identifier = path.removeprefix("/match/")
                     match = load_match(data.database, identifier)
@@ -251,6 +273,73 @@ def make_handler(data, *, quality_lookup=None, now_fn=None):
                       file=sys.stderr)
                 self.send("Dashboard unavailable", "text/plain; charset=utf-8",
                           status=503)
+
+        def do_POST(self):
+            try:
+                path = urlsplit(self.path).path
+                if not path.startswith("/player/"):
+                    self.send("Not found", "text/plain; charset=utf-8", status=404)
+                    return
+                if (self.headers.get("Sec-Fetch-Site") == "cross-site"
+                        or (self.headers.get("Origin") and
+                            self.headers["Origin"] != "http://" + self.headers.get("Host", ""))):
+                    self.send("Forbidden", "text/plain; charset=utf-8", status=403)
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                if not 0 < length <= 16384 or self.headers.get_content_type() != "application/x-www-form-urlencoded":
+                    raise ValueError("Invalid form")
+                form = parse_qs(self.rfile.read(length).decode("utf-8"),
+                                keep_blank_values=True, max_num_fields=20)
+                player = find_player(data.database, path)
+                if not player:
+                    self.send("Player not found", "text/plain; charset=utf-8", status=404)
+                    return
+                if not hmac.compare_digest(form.get("token", [""])[0], token(player)):
+                    self.send("Invalid or stale form; reload the editor", "text/plain; charset=utf-8", status=403)
+                    return
+                action = form.get("action", [""])[0]
+                query = {"_id": player["_id"], "manual_revision": player.get("manual_revision")}
+                if action == "save":
+                    update = player_update(player, form)
+                    message = "No changes"
+                    if update:
+                        result = data.database.players.update_one(query, update)
+                        if not result.matched_count:
+                            self.send("Player changed; reload the editor", "text/plain; charset=utf-8", status=409)
+                            return
+                        message = "Saved"
+                elif action == "reset":
+                    data.database.players.update_one(query, {"$unset": {
+                        "profile_retry_at": "", "profile_checked_at": "", "profile_error": ""}})
+                    message = "Retry deadline reset"
+                elif action == "refresh":
+                    if not player.get("rugbypass_url"):
+                        raise ValueError("Save a RugbyPass URL first")
+                    if not refresh_lock.acquire(blocking=False):
+                        self.send("Another refresh is running", "text/plain; charset=utf-8", status=409)
+                        return
+                    try:
+                        if time.monotonic() - last_refresh[0] < 10:
+                            self.send("Wait ten seconds before another refresh", "text/plain; charset=utf-8", status=429)
+                            return
+                        result = refresh_player(data.database, SimpleNamespace(
+                            rebuild_teams=False, har=None, force=True, player=player["_id"],
+                            gender="all", limit=1, delay=10, apply=True))
+                        message = "Refresh attempted; provider cooldowns and manual fields are respected."
+                        if result:
+                            message = "Refresh failed; see last error."
+                    finally:
+                        last_refresh[0] = time.monotonic()
+                        refresh_lock.release()
+                else:
+                    raise ValueError("Unknown action")
+                player = find_player(data.database, path)
+                self.send(render_editor(player, token(player), message=message), "text/html; charset=utf-8")
+            except (ValueError, UnicodeError) as exc:
+                self.send(str(exc), "text/plain; charset=utf-8", status=400)
+            except Exception as exc:
+                print(f"PVR player edit failed: {type(exc).__name__}: {exc}", file=sys.stderr)
+                self.send("Dashboard unavailable", "text/plain; charset=utf-8", status=503)
 
         def log_message(self, format, *args):
             print("%s - %s" % (self.address_string(), format % args),

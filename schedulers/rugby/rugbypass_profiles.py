@@ -244,8 +244,13 @@ def rebuild_teams(db):
     teams = {}
     for player in db.players.find({}, {"team_affiliations": 1, "club": 1,
                                        "club_source_url": 1, "international": 1,
-                                       "international_source_url": 1}):
-        affiliations = list(player.get("team_affiliations") or [])
+                                       "international_source_url": 1, "manual_fields": 1}):
+        locks = set(player.get("manual_fields") or [])
+        affiliations = [team for team in player.get("team_affiliations") or []
+                        if not (team["type"] == "international" and "international" in locks
+                                and team["name"] != player.get("international"))
+                        and not (team["type"] == "club" and "club" in locks
+                                 and team["name"] != player.get("club"))]
         url = player.get("club_source_url") or ""
         if player.get("club") and TEAM.fullmatch(url):
             slug = url.rstrip("/").rsplit("/", 1)[-1]
@@ -336,9 +341,14 @@ def run(db, args):
             fields = (parse_profile(html, player) if html is not None
                       else fetch_player_fields(player, args.delay))
             if args.apply:
+                locked = set(player.get("manual_fields") or [])
+                if "rugbypass_url" in locked and fields.get("rugbypass_url", player["rugbypass_url"]) != player["rugbypass_url"]:
+                    raise ValueError("Discovered alternative differs from manually locked URL")
+                fields = {k: v for k, v in fields.items() if k not in locked}
                 fields["profile_checked_at"] = dt.datetime.now(UTC)
                 db.players.update_one({"_id": player["_id"],
-                                       "rugbypass_url": player["rugbypass_url"]},
+                                       "rugbypass_url": player["rugbypass_url"],
+                                       "manual_revision": player.get("manual_revision")},
                                       {"$set": fields, "$unset": {"profile_retry_at": "", "profile_error": ""}})
             success += 1
         except (OSError, ValueError) as exc:
@@ -357,7 +367,8 @@ def run(db, args):
                         upsert=True)
                 break
             if args.apply and not args.har:
-                db.players.update_one({"_id": player["_id"], "rugbypass_url": player["rugbypass_url"]},
+                db.players.update_one({"_id": player["_id"], "rugbypass_url": player["rugbypass_url"],
+                                       "manual_revision": player.get("manual_revision")},
                     {"$set": {"profile_retry_at": dt.datetime.now(UTC) +
                               dt.timedelta(days=retry_days(exc)),
                               "profile_error": str(exc)[:2000]}})

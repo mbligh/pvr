@@ -8,7 +8,7 @@
 - Discover official PWR full-match recordings from both YouTube channel streams and the curated full-match playlist, deduplicating by video ID and avoiding repeated metadata fetches. The same YouTube provider polls The Women's Rugby Archive for Women’s Six Nations replays uploaded on or after 2026-01-01; link only a unique ordered national-team pairing in the explicit title season (2026 onward), with verified upload date, completed video and duration of at least one hour. Never infer season from upload date. Independent YouTube catalogue polling states and indexer locks (`youtube` for PWR, `youtube:womens-sixnations` for the archive), with shared video identities, downloader lock, download and upgrade paths. Scoped runs only discover/match the requested catalogue. External status reports active local indexer locks and start times; discovery emits start/completion diagnostics.
 - Store event, release, and file metadata in the MongoDB Atlas `pvr` database.
 - Run natively on slagg from scheduler/CLI entry points without Docker or a virtual environment.
-- Provide a read-only local dashboard for events, installed recordings, and quality.
+- Provide a read-only local dashboard for events, installed recordings, and quality, with explicit player metadata editing.
 
 ## High-level implementation
 
@@ -109,3 +109,15 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 
 
 - Manually researched profile identities can store a URL-bound expected heading in `rugbypass_reviewed_identity` (with historical lineup evidence); this permits documented spelling/name variants without accepting arbitrary aliases. Exhausted 404s retry after 90 days, rejected identities after 30 days, and other non-cooldown failures after 7 days. Store the diagnostic in `profile_error` and clear it on success.
+
+
+- Match player names retain normal RugbyPass navigation and offer a right-click
+  menu for the local editor at /player/{gender}/{hyphenated-name}/edit.
+  Non-reversible names use a stable hash suffix to avoid collisions. The
+  original Atlas key and lineup IDs remain immutable. The editor validates
+  external URLs, uses escaped HTML and revision-bound CSRF-protected POSTs,
+  stores only changed fields, and marks manually edited fields in
+  manual_fields. Squad/profile imports honor locks and guard against
+  concurrent manual changes with manual_revision. Explicit refresh uses the
+  existing profile importer and cooldowns; retry reset clears freshness and
+  retry state. The existing unauthenticated dashboard is trusted-LAN only.

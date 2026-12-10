@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .data import SERIES, event_time
+from .player_edit import edit_path
 from schedulers.rugby.players import player_key, BASE
 from schedulers.rugby.rugbypass_profiles import NATIONS
 
@@ -74,14 +75,16 @@ def load_match(db, identifier):
     if lineup.get("home") or lineup.get("away"):
         keys = {player_key(series, p) for side in ("home", "away")
                 for p in lineup.get(side, [])} - {None}
-        fields = ("rugbypass_url", "photo_url", "international")
+        fields = ("rugbypass_url", "photo_url", "international", "name")
         metadata = {p["_id"]: p for p in db["players"].find(
             {"_id": {"$in": sorted(keys)}}, {field: 1 for field in fields})}
         lineup = dict(lineup)
         for side in ("home", "away"):
             lineup[side] = [
                 dict(p, **{field: metadata.get(player_key(series, p), {}).get(field)
-                           for field in fields})
+                           for field in fields if field != "name"},
+                     display_name=metadata.get(player_key(series, p), {}).get("name"),
+                     edit_url=edit_path(player_key(series, p)) if player_key(series, p) in metadata else None)
                 for p in lineup.get(side, [])]
     return event, lineup
 
@@ -104,10 +107,14 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
     def player(p):
         if not p:
             return "—"
-        name = esc(p["name"])
+        name = esc(p.get("display_name") or p["name"])
+        edit = p.get("edit_url")
+        attr = f' data-player-edit="{esc(edit)}"' if edit else ""
         url = p.get("rugbypass_url")
         if isinstance(url, str) and re.fullmatch(re.escape(BASE) + r"[^/?#\s]+/", url):
-            name = f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{name}</a>'
+            name = f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer"{attr}>{name}</a>'
+        elif edit:
+            name = f'<a href="{esc(edit)}"{attr}>{name}</a>'
         name += " (c)" if p.get("captain") else ""
         photo = p.get("photo_url")
         image = ""
@@ -139,7 +146,7 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
             crew.append(f'<h3>{esc(broadcast.get("channel"))}{source_link(broadcast.get("url"))}</h3><ul>{people}</ul>')
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{esc(title)}</title><link rel="stylesheet" href="/style.css"></head>
+<title>{esc(title)}</title><link rel="stylesheet" href="/style.css"><script src="/dashboard.js" defer></script></head>
 <body><main class="shell match-page"><header><h1>{esc(title)}</h1>
 <p class="intro">{esc(subtitle)}</p></header>
 <section><h2>Team lineups</h2>{table}<p>{esc(lineup.get("source"))}{source_link(lineup.get("url"))}</p></section>

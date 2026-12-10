@@ -178,3 +178,14 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
   object-fit: contain;
   vertical-align: middle;
 }
+
+.player-context-menu { position: fixed; z-index: 100; background: #20252d; border: 1px solid #677282; border-radius: 6px; padding: 4px; box-shadow: 0 4px 16px #0009; }
+.player-context-menu a { display: block; padding: 8px 12px; color: #eee; text-decoration: none; }
+.player-context-menu a:hover, .player-context-menu a:focus { background: #3a4554; }
+.player-editor { max-width: 760px; }
+.player-editor form { display: grid; gap: 12px; }
+.player-editor label { display: grid; gap: 6px; }
+.player-editor input:not([type=checkbox]) { width: 100%; padding: 9px; background: #161b22; color: #eee; border: 1px solid #596273; border-radius: 4px; }
+.player-editor label:has(input[type=checkbox]) { display: flex; align-items: center; }
+.player-editor button { padding: 9px 14px; cursor: pointer; }
+.editor-photo { width: 96px; height: 96px; object-fit: cover; border-radius: 50%; }

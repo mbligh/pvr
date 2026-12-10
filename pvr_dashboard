@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local read-only PVR episode / recording quality dashboard for slagg."""
+"""Local PVR dashboard for slagg (recordings read-only; player metadata editable)."""
 import argparse
 import os
 import sys

@@ -1,6 +1,6 @@
 # Local PVR dashboard (`pvr_dashboard`)
 
-Read-only, dark-mode web interface to Atlas `pvr.episodes`, with installed
+Dark-mode web interface to Atlas `pvr.episodes`, with installed
 recording state verified against slagg's `/data/sports` filesystem.
 No Docker, npm, external CDNs, reverse proxy or additional Python packages
 beyond the existing `requirements.txt`. The server uses Python's
@@ -25,7 +25,7 @@ The default listener is **127.0.0.1 only**, deliberately not accessible
 from the LAN. Binding 0.0.0.0 exposes the page on all interfaces,
 **without authentication**. Use this only on a trusted LAN and block
 WAN/DMZ access to TCP 8787 (or bind specifically to slagg's LAN IP).
-The service does not modify any media or Atlas records.
+The service does not modify any media. Player editing explicitly writes player metadata to Atlas; anyone with access to this trusted-LAN dashboard can edit players.
 
 ## Boot service on slagg
 
@@ -88,8 +88,7 @@ definitions change.
   identity, size and modification time. Probe calls are capped at
   two concurrent processes and 12 seconds each. Failures display
   `Quality unavailable`; the file still counts as installed.
-- The page is read-only: it does **not** fetch providers, trigger
-  downloads, overwrite any files or write to Atlas.
+- The episode listing is read-only. Explicit player editor actions can write player metadata and fetch RugbyPass; no dashboard action downloads or overwrites recordings.
 - `/favicon.ico` serves the England Rugby ball icon (16 and 32 px), linked
   from the HTML head for browser tabs and bookmarks. After `git pull` on
   slagg, restart a running `pvr_dashboard` process to load the change.
@@ -128,3 +127,23 @@ python3 backfill_rugby_match_links --series Rugby_Womens_PWR --apply
 ```
 
 Omit --series for all rugby series. Preview is default; applied updates preserve other XML bytes and file ownership/mode, skipping malformed or mismatched NFOs. Run while filing/inventory jobs are idle. Refresh affected Jellyfin episode metadata after updating. Restart the dashboard after pulling changes.
+
+
+## Player editor
+
+Right-click a player name on a match page to open the context menu, including
+Edit player, Open RugbyPass profile and Refresh player metadata. Normal
+left-click opens RugbyPass (or the editor if no profile URL exists).
+The local editor URL is e.g. /player/women/abbie-fleming/edit. Gender is
+part of the key; punctuation/accents that cannot be reversed unambiguously
+have a stable hash suffix. Changing the display name does not change that URL
+or the original historical lineup IDs.
+
+Save writes only changed fields and locks those fields against subsequent
+squad/profile imports. Use the alias field for a reviewed RugbyPass heading.
+Fetch from RugbyPass acts on the saved URL, respects existing provider
+cooldowns, and leaves manually locked fields unchanged. Reset retry deadline
+clears retry/freshness timestamps without fetching. Do not run manual refresh
+concurrently with scheduled profile imports. The editor uses POST and
+per-record revision-bound CSRF tokens; the LAN service remains unauthenticated.
+Keep TCP 8787 restricted to trusted clients.

@@ -152,11 +152,20 @@ def enrich(db, rows, *, apply=False, series="Rugby_Womens_PWR"):
             fields["international"] = fields.pop("club")
             fields["international_source_url"] = fields.pop("club_source_url")
         fields["rugbypass_verified"] = True
+        locked = set(old.get("manual_fields") or [])
+        if "rugbypass_url" in locked and old.get("rugbypass_url") != row["rugbypass_url"]:
+            conflicts += 1
+            continue
+        if "club" in locked:
+            locked.add("club_source_url")
+        if "international" in locked:
+            locked.add("international_source_url")
+        fields = {k: v for k, v in fields.items() if k not in locked}
         if all(old.get(k) == v for k, v in fields.items()):
             continue
         changed += 1
         if apply:
-            db.players.update_one({"_id": key}, {"$set": fields})
+            db.players.update_one({"_id": key, "manual_revision": old.get("manual_revision")}, {"$set": fields})
     return {"matched": matched, "conflicts": conflicts, "changed": changed}
 
 
