@@ -189,7 +189,7 @@ def make_handler(data, *, quality_lookup=None, now_fn=None):
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; style-src 'self'; "
-                             "script-src 'self'; connect-src 'self'; img-src 'self'; "
+                             "script-src 'self'; connect-src 'self'; img-src 'self' https://eu-cdn.rugbypass.com; "
                              "base-uri 'none'; frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(payload)
