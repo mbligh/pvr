@@ -123,10 +123,10 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
     if home or away:
         for n in range(1, 24):
             if n in (1, 16):
-                rows.append(f'<tr><th colspan="2">{"Starting XV" if n == 1 else "Replacements"}</th><td class="team-gap" aria-hidden="true"></td><th></th></tr>')
-            rows.append(f'<tr><td>{n}</td><td>{player(home.get(n))}</td><td class="team-gap" aria-hidden="true"></td><td>{player(away.get(n))}</td></tr>')
-    table = ('<table><thead><tr><th>No.</th><th>' + esc(event.get("home"))
-             + '</th><th class="team-gap" aria-hidden="true"></th><th>' + esc(event.get("away")) + '</th></tr></thead><tbody>'
+                rows.append(f'<tr><th></th><th class="team-middle">{"Starting XV" if n == 1 else "Replacements"}</th><th></th></tr>')
+            rows.append(f'<tr><td>{player(home.get(n))}</td><td class="team-middle">{n}</td><td>{player(away.get(n))}</td></tr>')
+    table = ('<table><thead><tr><th>' + esc(event.get("home"))
+             + '</th><th class="team-middle">No.</th><th>' + esc(event.get("away")) + '</th></tr></thead><tbody>'
              + "".join(rows) + '</tbody></table>') if rows else '<p>Team lineups not available.</p>'
     officials = event.get("match_officials") or {}
     roles = "".join(f"<li>{label}: {esc(officials[key])}</li>" for key, label in OFFICIALS if officials.get(key))
