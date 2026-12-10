@@ -37,6 +37,14 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_profile(HTML, dict(PLAYER, rugbypass_url=URL.replace("-1/", "/")))
 
+    def test_reviewed_alias_is_url_bound(self):
+        player = dict(PLAYER, name="Different Display Name",
+                      rugbypass_reviewed_identity={"url": URL, "name": "Micke Gunter"})
+        self.assertTrue(parse_profile(HTML, player)["rugbypass_verified"])
+        player["rugbypass_reviewed_identity"]["url"] = URL.replace("-1/", "/")
+        with self.assertRaisesRegex(ValueError, "name mismatch"):
+            parse_profile(HTML, player)
+
     def test_multiple_national_teams_not_guessed(self):
         html = HTML.replace("</a></div></div>", '</a><a aria-label="England Women" href="https://www.rugbypass.com/teams/england-women/"></a></div></div>')
         self.assertNotIn("international", parse_profile(html, PLAYER))
@@ -70,8 +78,6 @@ class ProfileTests(unittest.TestCase):
             parse_profile(HTML, dict(player, rugbypass_verified=False))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ProfileFallbackTests(unittest.TestCase):
@@ -97,5 +103,26 @@ class ProfileFallbackTests(unittest.TestCase):
         missing = HTTPError(original, 404, "Not Found", {}, None)
         with patch("schedulers.rugby.rugbypass_profiles.fetch_profile",
                    side_effect=[missing, HTML.replace("Micke Gunter", "Other Player"), missing]), patch("schedulers.rugby.rugbypass_profiles.time.sleep"):
-            with self.assertRaises(HTTPError):
+            with self.assertRaisesRegex(ValueError, "Profile name mismatch"):
                 fetch_player_fields(player, 10)
+
+
+
+    def test_punctuation_candidates(self):
+        from schedulers.rugby.rugbypass_profiles import candidate_urls
+        player = {"name": "Alyssa D'Inca", "rugbypass_url":
+                  "https://www.rugbypass.com/players/alyssa-dinca/"}
+        self.assertIn("https://www.rugbypass.com/players/alyssa-d-inca/",
+                      candidate_urls(player))
+        self.assertEqual(len(candidate_urls(player)), 5)
+
+    def test_retry_classification(self):
+        from urllib.error import HTTPError
+        from schedulers.rugby.rugbypass_profiles import retry_days, ProfileDiscoveryError
+        self.assertEqual(retry_days(HTTPError(URL, 404, "missing", {}, None)), 90)
+        self.assertEqual(retry_days(ProfileDiscoveryError("identity")), 30)
+        self.assertEqual(retry_days(OSError("network")), 7)
+
+
+if __name__ == "__main__":
+    unittest.main()

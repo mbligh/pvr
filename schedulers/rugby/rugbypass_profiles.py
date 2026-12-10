@@ -15,6 +15,7 @@ from urllib.parse import urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from .rugbypass_players import ROOT, TEAM, BIO
+from .players import bio_url
 
 UTC = dt.timezone.utc
 STATE = "rugby_rugbypass_profiles"
@@ -125,7 +126,11 @@ def parse_profile(html, player):
         raise ValueError("Profile canonical URL mismatch: " + details)
     if not actual_name:
         raise ValueError("Missing profile heading: " + details)
+    reviewed = player.get("rugbypass_reviewed_identity") or {}
+    reviewed_match = (reviewed.get("url") == expected_url
+                      and name_key(reviewed.get("name") or "") == name_key(actual_name))
     if (name_key(actual_name) != name_key(expected_name)
+            and not reviewed_match
             and not (player.get("rugbypass_verified") is True
                      and player.get("rugbypass_id")
                      and (TEAM.fullmatch(player.get("club_source_url") or "")
@@ -165,6 +170,24 @@ def fetch_profile(url):
         return data.decode("utf-8")
 
 
+class ProfileDiscoveryError(ValueError):
+    """Candidates existed but could not be safely identified."""
+
+
+def candidate_urls(player):
+    """Bounded alternatives, including apostrophes represented as separators."""
+    original = player["rugbypass_url"]
+    base = re.sub(r"-[12]$", "", original.rstrip("/")) + "/"
+    variants = [base]
+    punctuation = bio_url(re.sub(r"['’‘ʼ]", " ", player["name"]))
+    if punctuation and punctuation not in variants:
+        variants.append(punctuation)
+    return list(dict.fromkeys(url for stem in variants
+                              for url in (stem, stem.rstrip("/") + "-1/",
+                                          stem.rstrip("/") + "-2/")
+                              if url != original and BIO.fullmatch(url)))
+
+
 def fetch_player_fields(player, delay):
     url = player["rugbypass_url"]
     try:
@@ -172,10 +195,8 @@ def fetch_player_fields(player, delay):
     except HTTPError as original:
         if original.code != 404:
             raise
-        stem = re.sub(r"-[12]$", "", url.rstrip("/"))
-        for candidate in (stem + "-1/", stem + "-2/"):
-            if candidate == url:
-                continue
+        rejected = []
+        for candidate in candidate_urls(player):
             time.sleep(delay)
             try:
                 html = fetch_profile(candidate)
@@ -188,15 +209,19 @@ def fetch_player_fields(player, delay):
             try:
                 fields = parse_profile(html, dict(player, rugbypass_url=candidate,
                                                   rugbypass_verified=False))
-            except ValueError:
+            except ValueError as exc:
+                rejected.append(f"{candidate}: {exc}")
                 continue
             known = {player.get("club_source_url"), player.get("international_source_url")} - {None, ""}
             observed = {t["rugbypass_url"] for t in fields.get("team_affiliations", [])}
             if not known.intersection(observed):
+                rejected.append(f"{candidate}: no corroborating team")
                 continue
             fields["rugbypass_url"] = candidate
             print(f'{player["_id"]}: corrected profile URL {url} -> {candidate}')
             return fields
+        if rejected:
+            raise ProfileDiscoveryError("; ".join(rejected))
         raise original
     return parse_profile(html, player)
 
@@ -247,6 +272,15 @@ def rebuild_teams(db):
     db.teams.update_many({"membership_source": "rugbypass",
                           "_id": {"$nin": list(teams)}}, {"$set": {"players": []}})
     return len(teams)
+
+
+def retry_days(exc):
+    # A genuinely absent profile is much less likely to change overnight.
+    if getattr(exc, "code", None) == 404:
+        return 90
+    if isinstance(exc, ValueError):
+        return 30
+    return 7
 
 
 def run(db, args):
@@ -305,7 +339,7 @@ def run(db, args):
                 fields["profile_checked_at"] = dt.datetime.now(UTC)
                 db.players.update_one({"_id": player["_id"],
                                        "rugbypass_url": player["rugbypass_url"]},
-                                      {"$set": fields, "$unset": {"profile_retry_at": ""}})
+                                      {"$set": fields, "$unset": {"profile_retry_at": "", "profile_error": ""}})
             success += 1
         except (OSError, ValueError) as exc:
             failures += 1
@@ -323,9 +357,10 @@ def run(db, args):
                         upsert=True)
                 break
             if args.apply and not args.har:
-                db.players.update_one({"_id": player["_id"]},
+                db.players.update_one({"_id": player["_id"], "rugbypass_url": player["rugbypass_url"]},
                     {"$set": {"profile_retry_at": dt.datetime.now(UTC) +
-                              dt.timedelta(days=7)}})
+                              dt.timedelta(days=retry_days(exc)),
+                              "profile_error": str(exc)[:2000]}})
     count = rebuild_teams(db) if args.apply else None
     print(json.dumps({"profiles": success, "errors": failures, "teams": count,
                       "preview": not args.apply}))
@@ -355,3 +390,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
