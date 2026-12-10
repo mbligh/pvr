@@ -92,3 +92,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - RugbyPass squad enrichment includes the 12 Nations Championship national teams (`--competition nations`) in addition to PWR and PREM; default `all` scans 31 squads. National squad matches set the single international affiliation and source URL without changing club metadata, and rebuild the reverse team index. Match pages render recognized international affiliations using the RugbyPass CDN flag icons, with the full affiliation in alt text and tooltips; unknown labels remain text. Flag filenames are derived from known country names and aliases.
 
 - Match headshots and empty portrait slots are 72 × 72 CSS pixels. RugbyPass US flags use the confirmed United-States.png filename (including USA aliases).
+
+- International flag rendering normalizes trailing Rugby and Women qualifiers in either order, preserving the original affiliation as the tooltip and leaving Atlas metadata unchanged.
