@@ -41,3 +41,14 @@ class MatchTests(unittest.TestCase):
             node.text = plot
             self.assertEqual(ET.fromstring(ET.tostring(node)).text, plot)
             self.assertIn("http://slagg:8787/match/" + identifier, plot)
+
+    def test_match_kickoff_and_date_only(self):
+        import datetime as dt
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo("America/New_York")
+        page = render_match("id", {"scheduled": dt.datetime(2026, 12, 4, 19, 45), "venue": "Ground"}, {}, timezone=zone)
+        self.assertIn("id · Fri 04 Dec 2026 · 02:45 PM EST · Ground", page)
+        page = render_match("id", {"scheduled_date": "2026-12-04"}, {}, timezone=zone)
+        self.assertIn("id · Fri 04 Dec 2026</p>", page)
+        self.assertNotIn("12:00 AM", page)
+        self.assertIn("id · Ground</p>", render_match("id", {"venue": "Ground"}, {}))
