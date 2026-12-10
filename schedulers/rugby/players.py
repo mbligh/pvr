@@ -88,3 +88,7 @@ def main():
         count = sync_players(db, stored_lineups(db), apply=args.apply)
     print(f"{'Processed' if args.apply else 'Would process'} {count} player records")
     return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
