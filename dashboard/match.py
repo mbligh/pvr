@@ -36,7 +36,9 @@ def international_flag(value):
     if not isinstance(value, str) or not value.strip():
         return ""
     label = value.strip()
-    nation = label.casefold().removesuffix(" women").strip().replace(" ", "-")
+    nation = "-".join(label.casefold().split())
+    while nation.endswith(("-women", "-rugby")):
+        nation = nation.rsplit("-", 1)[0]
     nation = {"all-blacks": "new-zealand", "black-ferns": "new-zealand",
               "springboks": "south-africa", "springbok": "south-africa",
               "wallabies": "australia", "wallaroos": "australia",
