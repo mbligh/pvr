@@ -76,3 +76,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - Rugby match information pages at `/match/Rugby_Womens_PWR-s2026e301` read episodes and lineup collections live, render spoiler-free team sheets and crew, and link from generated rugby NFO plots. Existing NFOs can be updated by the preview-first backfill; see DASHBOARD.md.
 
 - PWR fixture, lineup and officials requests share the public client header configuration in `schedulers/rugby/pwr_http.py`; `PWR_CLIENT_KEY` overrides the published key. Existing provider cooldowns remain in effect.
+
+- `pvr.players` is a player catalogue derived from all three lineup collections, keyed provisionally by men's/women's category and normalized display name, with provider IDs retained and guessed RugbyPass bio URLs. Applied lineup imports upsert players without overwriting manually curated URLs. The read-only match page retrieves the links in a single query; `python3 -m schedulers.rugby.players --apply` backfills stored lineups (preview without --apply).
