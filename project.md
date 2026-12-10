@@ -100,3 +100,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - RugbyPass squad enrichment now also scans the 13 women's national squads listed on the WXV Global Series competition page (`--competition wxv`), for 44 squad pages by default across PWR, PREM, Nations Championship and WXV. Women's national squad matches enrich only existing women's player records, set `international` and `international_source_url`, verify bio URLs and rebuild the team membership index without overwriting club affiliations. The team list is currently static, matching the competition page at implementation time.
 
 - Match team sheets place flags immediately after player names and separate the two team columns with a continuous 100px gutter using the outer page background. The shared shirt-number column and row alignment are retained.
+
+- Profile HTTP 404 responses trigger bounded -1/-2 URL alternatives with normal request spacing. A replacement requires canonical URL, normalized player name and at least one known club or national team match; successful apply saves the corrected URL. Other HTTP failures retain existing cooldown behavior.
