@@ -74,3 +74,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - PWR fixture requests send the official website's public `X-PWR-Key` client header (optional `PWR_CLIENT_KEY` override for rotation), restricted to the official HTTPS host. Existing fixture conversion remains unchanged.
 
 - Rugby match information pages at `/match/Rugby_Womens_PWR-s2026e301` read episodes and lineup collections live, render spoiler-free team sheets and crew, and link from generated rugby NFO plots. Existing NFOs can be updated by the preview-first backfill; see DASHBOARD.md.
+
+- PWR fixture, lineup and officials requests share the public client header configuration in `schedulers/rugby/pwr_http.py`; `PWR_CLIENT_KEY` overrides the published key. Existing provider cooldowns remain in effect.
