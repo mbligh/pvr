@@ -104,3 +104,12 @@ class MatchTests(unittest.TestCase):
                     result = international_flag(label)
                     self.assertIn(f"/images/flags/{country}.png", result)
                     self.assertIn(f'title="{label}"', result)
+
+    def test_centered_team_sheet(self):
+        page = render_match("id", {"home": "Home", "away": "Away"},
+                            {"home": [{"shirt_number": 1, "name": "Home Player"}],
+                             "away": [{"shirt_number": 1, "name": "Away Player"}]})
+        self.assertIn('<th>Home</th><th class="team-middle">No.</th><th>Away</th>', page)
+        self.assertIn('<th></th><th class="team-middle">Starting XV</th><th></th>', page)
+        self.assertIn('<th></th><th class="team-middle">Replacements</th><th></th>', page)
+        self.assertIn('</div></td><td class="team-middle">1</td><td><div', page)
