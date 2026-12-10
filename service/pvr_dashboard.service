@@ -1,0 +1,19 @@
+[Unit]
+Description=PVR dashboard
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/home/mbligh/pvr /data/sports
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=mbligh
+WorkingDirectory=/home/mbligh/pvr
+Environment=HOME=/home/mbligh
+Environment=PATH=/home/mbligh/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/mbligh/pvr/pvr_dashboard --bind 0.0.0.0 --port 8787
+Restart=on-failure
+RestartSec=15s
+
+[Install]
+WantedBy=multi-user.target
