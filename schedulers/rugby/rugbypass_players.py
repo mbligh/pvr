@@ -1,4 +1,4 @@
-"""Enrich known PWR and PREM players from RugbyPass club squad pages."""
+"""Enrich known club and international players from RugbyPass squad pages."""
 import argparse
 import base64
 import json
@@ -23,8 +23,11 @@ PREM_TEAMS = (
     "bath", "bristol", "exeter-chiefs", "gloucester", "harlequins",
     "leicester", "newcastle", "northampton", "sale", "saracens",
 )
+NATIONS_TEAMS = ("argentina", "australia", "england", "fiji", "france", "ireland",
+                 "italy", "japan", "new-zealand", "scotland", "south-africa", "wales")
 COMPETITIONS = {"pwr": (PWR_TEAMS, "Rugby_Womens_PWR"),
-                "prem": (PREM_TEAMS, "Rugby_Mens_Prem")}
+                "prem": (PREM_TEAMS, "Rugby_Mens_Prem"),
+                "nations": (NATIONS_TEAMS, "Rugby_Mens_Nations")}
 TEAM = re.compile(r"https://www\.rugbypass\.com/teams/[a-z0-9-]+/")
 BIO = re.compile(r"https://www\.rugbypass\.com/players/[a-z0-9-]+/")
 
@@ -139,6 +142,9 @@ def enrich(db, rows, *, apply=False, series="Rugby_Womens_PWR"):
             continue
         matched += 1
         fields = {k: v for k, v in row.items() if k != "name" and v}
+        if series == "Rugby_Mens_Nations":
+            fields["international"] = fields.pop("club")
+            fields["international_source_url"] = fields.pop("club_source_url")
         fields["rugbypass_verified"] = True
         if all(old.get(k) == v for k, v in fields.items()):
             continue
@@ -154,9 +160,9 @@ def main():
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--har", help="Read saved team HTML from a HAR instead of fetching")
     parser.add_argument("--database", default=os.getenv("MONGODB_DATABASE", "pvr"))
-    parser.add_argument("--competition", choices=("all", "pwr", "prem"), default="all")
+    parser.add_argument("--competition", choices=("all", *COMPETITIONS), default="all")
     args = parser.parse_args()
-    selected = ("pwr", "prem") if args.competition == "all" else (args.competition,)
+    selected = tuple(COMPETITIONS) if args.competition == "all" else (args.competition,)
     results = {}
     all_rows = {}
     for competition in selected:
@@ -186,6 +192,9 @@ def main():
             result = enrich(client[args.database], rows, apply=args.apply,
                             series=COMPETITIONS[competition][1])
             results[competition] = dict(result, roster_entries=len(rows))
+        if args.apply:
+            from .rugbypass_profiles import rebuild_teams
+            rebuild_teams(client[args.database])
     print(json.dumps(dict(results=results, preview=not args.apply)))
     return 0
 
