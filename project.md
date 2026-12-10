@@ -72,3 +72,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - WXV seasonal polling accepts zero matching fixtures when the full World Rugby scan succeeds and contains other matches; the existing merger preserves accepted fixtures. A globally empty feed or empty final WXV catalogue still fails validation. Other competition empty-feed guards remain unchanged.
 
 - PWR fixture requests send the official website's public `X-PWR-Key` client header (optional `PWR_CLIENT_KEY` override for rotation), restricted to the official HTTPS host. Existing fixture conversion remains unchanged.
+
+- Rugby match information pages at `/match/Rugby_Womens_PWR-s2026e301` read episodes and lineup collections live, render spoiler-free team sheets and crew, and link from generated rugby NFO plots. Existing NFOs can be updated by the preview-first backfill; see DASHBOARD.md.
