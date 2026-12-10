@@ -4,6 +4,7 @@ Input consists of accepted calendar snapshots. The calendar filter controls
 source updates and protects pre-kickoff fixture details from later spoilers.
 """
 import datetime as dt
+from .match_link import append_match_link
 import hashlib
 import json
 import re
@@ -220,6 +221,8 @@ def build(config, source_dir, now, *, prem_metadata=None):
                     ("aired", kickoff.astimezone(UK).date().isoformat()),
                     ("plot", (str(event.get("DESCRIPTION", entry["name"])) if entry.get("type") == "world-rugby" else f"{entry['name']}, Round {round_no}") + (f". Venue: {venue}" if venue else "")),
                 ]
+                fields = [(key, append_match_link(value, prefix) if key == "plot" else value)
+                          for key, value in fields]
                 output[relative] = xml_bytes("episodedetails", fields)
                 manifest["fixtures"].append({
                     "id": f"{entry['slug']}:{uid}",
