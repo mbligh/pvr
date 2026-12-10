@@ -17,8 +17,8 @@ DIR=$HOME/pvr
 DAEMON=/usr/bin/python3
 SCRIPT=$DIR/pvr_dashboard
 PIDFILE=/run/pvr_dashboard.pid
-LOG=$HOME/.log/pvr_dashboard
-PATH=$HOME/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+LOG=/var/log/pvr_dashboard/dashboard.log
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
 export HOME PATH
 
 start() {
@@ -26,12 +26,14 @@ start() {
         log_failure_msg "Dashboard executable or sports directory missing"
         return 1
     fi
-    # Open the log as the service user, never as root.
-    runuser -u "$USER" -- mkdir -p "$HOME/.log" || return 1
+    if [ ! -f "$LOG" ] || [ -L "$LOG" ]; then
+        log_failure_msg "Missing or unsafe dashboard log; rerun service installer"
+        return 1
+    fi
     start-stop-daemon --start --quiet --oknodo --background --make-pidfile \
-        --pidfile "$PIDFILE" --exec "$DAEMON" --chuid "$USER" \
-        --chdir "$DIR" --output "$LOG" --startas "$DAEMON" -- \
-        "$SCRIPT" --bind 0.0.0.0 --port 8787
+        --pidfile "$PIDFILE" --exec "$DAEMON" --user "$USER" --chuid "$USER" \
+        --chdir "$DIR" --output "$LOG" --startas /usr/bin/env -- \
+        "PATH=$HOME/bin:/usr/local/bin:/usr/bin:/bin" "$DAEMON" "$SCRIPT" --bind 0.0.0.0 --port 8787
 }
 
 stop() {
@@ -44,6 +46,6 @@ case "${1:-}" in
     start) start ;;
     stop) stop ;;
     restart|force-reload) stop && start ;;
-    status) status_of_proc -p "$PIDFILE" "$DAEMON" "$NAME" ;;
+    status) start-stop-daemon --status --pidfile "$PIDFILE" --exec "$DAEMON" --user "$USER" ;;
     *) echo "Usage: service $NAME {start|stop|restart|status}" >&2; exit 2 ;;
 esac
