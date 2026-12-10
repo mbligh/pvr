@@ -108,11 +108,11 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
   .tab-row { padding-bottom: 6px; }
 }
 
-.match-page { max-width: 900px; }
+.match-page { max-width: 1200px; }
 .match-page section { margin-top: 24px; padding: 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; }
 /* Override the seven-column dashboard widths for the three-column team sheet. */
 .match-page section { overflow-x: auto; }
-.match-page table { width: 100%; min-width: 560px; table-layout: fixed; }
+.match-page table { width: 100%; min-width: 960px; table-layout: fixed; }
 .match-page thead th:nth-child(1), .match-page tbody td:first-child {
   width: 64px; text-align: center; white-space: nowrap; padding-inline: 10px;
 }
@@ -125,3 +125,38 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
 .match-page tbody th[colspan] { width: auto; }
 .match-page td { height: 36px; padding-block: 8px; }
 .match-page a { color: var(--accent); text-decoration: underline; }
+
+/* Reserve the same circular headshot slot even when no image is known. */
+.match-page .match-player {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+}
+.match-page .player-photo {
+  display: block;
+  width: 36px;
+  height: 36px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.match-page .player-photo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+}
+.match-page .player-name {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.match-page .player-international {
+  text-align: right;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: normal;
+  max-width: 130px;
+}
