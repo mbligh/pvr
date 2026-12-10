@@ -104,3 +104,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - Profile HTTP 404 responses trigger bounded -1/-2 URL alternatives with normal request spacing. A replacement requires canonical URL, normalized player name and at least one known club or national team match; successful apply saves the corrected URL. Other HTTP failures retain existing cooldown behavior.
 
 - Match team sheets use a shared 180px maximum name track and fixed 56px flag track per row, keeping flags vertically aligned within each team while retaining the 100px team gutter. Name tracks shrink on narrower tables.
+
+- Match team sheets place the shared shirt numbers and Starting XV/Replacements labels in the central 100px dark gutter, between equal-width team columns.
