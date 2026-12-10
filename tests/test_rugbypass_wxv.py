@@ -22,7 +22,7 @@ class WXVEnrichmentTests(unittest.TestCase):
         self.assertEqual(result, {"matched": 1, "conflicts": 0, "changed": 1})
         db.players.find_one.assert_called_once_with({"_id": "women:test player"})
         key, update = db.players.update_one.call_args.args
-        self.assertEqual(key, {"_id": "women:test player"})
+        self.assertEqual(key, {"_id": "women:test player", "manual_revision": None})
         self.assertEqual(update["$set"]["international"], "Canada Women")
         self.assertEqual(update["$set"]["international_source_url"], row["club_source_url"])
         self.assertTrue(update["$set"]["rugbypass_verified"])

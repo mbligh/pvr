@@ -69,7 +69,7 @@ class MatchTests(unittest.TestCase):
         event, lineup = load_match(db, identifier)
         db["players"].find.assert_called_once_with(
             {"_id": {"$in": ["women:micke gunter", "women:unknown player"]}},
-            {"rugbypass_url": 1, "photo_url": 1, "international": 1})
+            {"name": 1, "rugbypass_url": 1, "photo_url": 1, "international": 1})
         page = render_match(identifier, event, lineup)
         self.assertIn(f'src="{photo}"', page)
         self.assertIn('width="72" height="72"', page)
