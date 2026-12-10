@@ -72,3 +72,30 @@ class ProfileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProfileFallbackTests(unittest.TestCase):
+    def test_numbered_url_recovery(self):
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+        from schedulers.rugby.rugbypass_profiles import fetch_player_fields
+        original = URL.replace("-1/", "/")
+        player = dict(PLAYER, rugbypass_url=original, rugbypass_verified=True)
+        missing = HTTPError(original, 404, "Not Found", {}, None)
+        with patch("schedulers.rugby.rugbypass_profiles.fetch_profile",
+                   side_effect=[missing, HTML]) as fetch, patch("schedulers.rugby.rugbypass_profiles.time.sleep") as sleep:
+            self.assertEqual(fetch_player_fields(player, 10)["rugbypass_url"], URL)
+            self.assertEqual(fetch.call_count, 2)
+            sleep.assert_called_once_with(10)
+
+    def test_reject_wrong_identity(self):
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+        from schedulers.rugby.rugbypass_profiles import fetch_player_fields
+        original = URL.replace("-1/", "/")
+        player = dict(PLAYER, rugbypass_url=original, rugbypass_verified=True)
+        missing = HTTPError(original, 404, "Not Found", {}, None)
+        with patch("schedulers.rugby.rugbypass_profiles.fetch_profile",
+                   side_effect=[missing, HTML.replace("Micke Gunter", "Other Player"), missing]), patch("schedulers.rugby.rugbypass_profiles.time.sleep"):
+            with self.assertRaises(HTTPError):
+                fetch_player_fields(player, 10)
