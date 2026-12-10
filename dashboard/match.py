@@ -52,12 +52,15 @@ def load_match(db, identifier):
     if lineup.get("home") or lineup.get("away"):
         keys = {player_key(series, p) for side in ("home", "away")
                 for p in lineup.get(side, [])} - {None}
-        bios = {p["_id"]: p.get("rugbypass_url") for p in db["players"].find(
-            {"_id": {"$in": sorted(keys)}}, {"rugbypass_url": 1})}
+        fields = ("rugbypass_url", "photo_url", "international")
+        metadata = {p["_id"]: p for p in db["players"].find(
+            {"_id": {"$in": sorted(keys)}}, {field: 1 for field in fields})}
         lineup = dict(lineup)
         for side in ("home", "away"):
-            lineup[side] = [dict(p, rugbypass_url=bios.get(player_key(series, p)))
-                            for p in lineup.get(side, [])]
+            lineup[side] = [
+                dict(p, **{field: metadata.get(player_key(series, p), {}).get(field)
+                           for field in fields})
+                for p in lineup.get(side, [])]
     return event, lineup
 
 
@@ -83,7 +86,17 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
         url = p.get("rugbypass_url")
         if isinstance(url, str) and re.fullmatch(re.escape(BASE) + r"[^/?#\s]+/", url):
             name = f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer">{name}</a>'
-        return name + (" (c)" if p.get("captain") else "")
+        name += " (c)" if p.get("captain") else ""
+        photo = p.get("photo_url")
+        image = ""
+        if isinstance(photo, str) and re.fullmatch(
+                r"https://eu-cdn\.rugbypass\.com/webp-images/images/players/head/[0-9]+\.(?:png|jpg|jpeg)\.webp", photo):
+            image = (f'<img src="{esc(photo)}" alt="" width="36" height="36" '
+                     'loading="lazy" decoding="async" referrerpolicy="no-referrer">')
+        international = esc(p.get("international"))
+        return (f'<div class="match-player"><span class="player-photo">{image}</span>'
+                f'<span class="player-name">{name}</span>'
+                f'<span class="player-international">{international}</span></div>')
     rows = []
     if home or away:
         for n in range(1, 24):
