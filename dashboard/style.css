@@ -113,17 +113,19 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
 /* Override the seven-column dashboard widths for the team sheet with a dedicated gutter. */
 .match-page section { overflow-x: auto; }
 .match-page table { width: 100%; min-width: 1060px; table-layout: fixed; }
-.match-page thead th:nth-child(1), .match-page tbody td:first-child {
-  width: 64px; text-align: center; white-space: nowrap; padding-inline: 10px;
+.match-page thead th:nth-child(1), .match-page thead th:nth-child(3) {
+  width: calc((100% - 100px) / 2);
 }
-.match-page thead th:nth-child(2), .match-page thead th:nth-child(4) {
-  width: calc((100% - 164px) / 2);
-}
-.match-page .team-gap {
+.match-page th.team-middle, .match-page td.team-middle {
   width: 100px;
-  padding: 0;
+  padding-inline: 0;
+  text-align: center;
   background: var(--bg);
   border: 0;
+}
+.match-page th.team-middle {
+  font-size: 10px;
+  letter-spacing: 0;
 }
 .match-page th, .match-page td {
   white-space: nowrap; overflow-wrap: normal; word-break: normal;
