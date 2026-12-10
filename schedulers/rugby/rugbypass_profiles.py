@@ -227,6 +227,8 @@ def run(db, args):
     query = {"rugbypass_url": {"$type": "string"}}
     if args.player:
         query["_id"] = args.player
+    elif args.gender != "all":
+        query["_id"] = {"$regex": "^" + args.gender + ":"}
     if not args.har and not args.force:
         query["$and"] = [
             {"$or": [{"profile_checked_at": {"$exists": False}},
@@ -239,9 +241,23 @@ def run(db, args):
             for player in db.players.find(dict(query, rugbypass_url=url)):
                 jobs.append((player, html))
     else:
-        jobs = [(p, None) for p in db.players.find(query).sort(
-            [("rugbypass_verified", -1), ("profile_checked_at", 1), ("_id", 1)]
-        ).limit(args.limit)]
+        order = [("rugbypass_verified", -1), ("profile_checked_at", 1), ("_id", 1)]
+        if args.gender == "all" and not args.player:
+            queues = [iter(db.players.find(dict(query, _id={"$regex": "^" + gender + ":"}))
+                           .sort(order).limit(args.limit))
+                      for gender in ("women", "men")]
+            jobs = []
+            while queues and len(jobs) < args.limit:
+                for queue in list(queues):
+                    player = next(queue, None)
+                    if player is None:
+                        queues.remove(queue)
+                    else:
+                        jobs.append((player, None))
+                        if len(jobs) >= args.limit:
+                            break
+        else:
+            jobs = [(p, None) for p in db.players.find(query).sort(order).limit(args.limit)]
     success = failures = 0
     for index, (player, html) in enumerate(jobs):
         if html is None and index:
@@ -285,7 +301,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--har")
-    parser.add_argument("--player", help="Exact Atlas player _id")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--player", help="Exact Atlas player _id")
+    selection.add_argument("--gender", choices=("all", "women", "men"), default="all",
+                           help="Restrict profiles by category (default: alternate women and men)")
     parser.add_argument("--limit", type=int, default=50)
     parser.add_argument("--delay", type=float, default=10)
     parser.add_argument("--force", action="store_true")
