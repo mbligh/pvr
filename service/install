@@ -1,0 +1,23 @@
+#!/bin/sh
+# Install the appropriate service for this host; do not start it automatically.
+set -eu
+if [ "$(id -u)" -ne 0 ]; then
+    echo "Run with sudo: sudo sh service/install" >&2
+    exit 1
+fi
+HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+if ! id mbligh >/dev/null 2>&1 || [ ! -x /home/mbligh/pvr/pvr_dashboard ]; then
+    echo "Expected user mbligh and executable /home/mbligh/pvr/pvr_dashboard" >&2
+    exit 1
+fi
+if [ -d /run/systemd/system ]; then
+    install -m 0644 "$HERE/pvr_dashboard.service" /etc/systemd/system/pvr_dashboard.service
+    systemctl daemon-reload
+    systemctl enable pvr_dashboard.service
+else
+    install -m 0755 "$HERE/pvr_dashboard.init" /etc/init.d/pvr_dashboard
+    update-rc.d pvr_dashboard defaults
+fi
+echo "Enabled pvr_dashboard at boot."
+echo "Stop any manually started dashboard, remove any old @reboot entry, then run:"
+echo "  sudo service pvr_dashboard start"
