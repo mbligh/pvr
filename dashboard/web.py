@@ -233,7 +233,7 @@ def make_handler(data, *, quality_lookup=None, now_fn=None):
                     if match is None:
                         self.send("Match not found", "text/plain; charset=utf-8", status=404)
                     else:
-                        self.send(render_match(identifier, *match), "text/html; charset=utf-8")
+                        self.send(render_match(identifier, *match, timezone=data.timezone), "text/html; charset=utf-8")
                     return
                 if path == "/api/quality":
                     selected = params.get("series", [""])[0]
