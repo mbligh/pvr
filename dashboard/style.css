@@ -107,3 +107,10 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
   .metric strong { font-size: 21px; }
   .tab-row { padding-bottom: 6px; }
 }
+
+.match-page { max-width: 900px; }
+.match-page section { margin-top: 24px; padding: 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; }
+.match-page table { width: 100%; min-width: 0; table-layout: fixed; }
+.match-page th:first-child:not([colspan]), .match-page td:first-child { width: 3em; }
+.match-page th, .match-page td { white-space: normal; overflow-wrap: anywhere; }
+.match-page a { color: var(--accent); text-decoration: underline; }
