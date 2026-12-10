@@ -110,7 +110,18 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
 
 .match-page { max-width: 900px; }
 .match-page section { margin-top: 24px; padding: 16px; background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; }
-.match-page table { width: 100%; min-width: 0; table-layout: fixed; }
-.match-page th:first-child:not([colspan]), .match-page td:first-child { width: 3em; }
-.match-page th, .match-page td { white-space: normal; overflow-wrap: anywhere; }
+/* Override the seven-column dashboard widths for the three-column team sheet. */
+.match-page section { overflow-x: auto; }
+.match-page table { width: 100%; min-width: 560px; table-layout: fixed; }
+.match-page thead th:nth-child(1), .match-page tbody td:first-child {
+  width: 64px; text-align: center; white-space: nowrap; padding-inline: 10px;
+}
+.match-page thead th:nth-child(2), .match-page thead th:nth-child(3) {
+  width: calc((100% - 64px) / 2);
+}
+.match-page th, .match-page td {
+  white-space: nowrap; overflow-wrap: normal; word-break: normal;
+}
+.match-page tbody th[colspan] { width: auto; }
+.match-page td { height: 36px; padding-block: 8px; }
 .match-page a { color: var(--accent); text-decoration: underline; }
