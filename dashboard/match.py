@@ -3,7 +3,9 @@ import html
 import re
 from urllib.parse import urlsplit
 
-from .data import SERIES
+from zoneinfo import ZoneInfo
+
+from .data import SERIES, event_time
 
 ID = re.compile(r"(Rugby_[A-Za-z0-9_]+)-s([0-9]{4})e([0-9]{3,4})")
 COLLECTIONS = {"Rugby_Womens_PWR": "pwr_lineups", "Rugby_Mens_Prem": "prem_lineups"}
@@ -38,7 +40,7 @@ def load_match(db, identifier):
         return None
     rows = list(db.episodes.find(
         {"series_id": series, "season": int(season), "episode": number},
-        {"home": 1, "away": 1, "scheduled_date": 1, "venue": 1,
+        {"home": 1, "away": 1, "scheduled": 1, "scheduled_date": 1, "venue": 1,
          "match_officials": 1, "broadcast_commentary": 1}).limit(2))
     if len(rows) != 1:
         return None
@@ -55,7 +57,13 @@ def players(lineup, side):
             and p.get("name")}
 
 
-def render_match(identifier, event, lineup):
+def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_York")):
+    moment, day_only = event_time(event, timezone)
+    date_label = ""
+    if moment is not None:
+        local = moment.astimezone(timezone)
+        date_label = local.strftime("%a %d %b %Y" if day_only else "%a %d %b %Y · %I:%M %p %Z")
+    subtitle = " · ".join(str(value) for value in (identifier, date_label, event.get("venue")) if value)
     home, away = players(lineup, "home"), players(lineup, "away")
     title = f'{event.get("home") or "Home"} vs {event.get("away") or "Away"}'
     def player(p):
@@ -84,7 +92,7 @@ def render_match(identifier, event, lineup):
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)}</title><link rel="stylesheet" href="/style.css"></head>
 <body><main class="shell match-page"><header><h1>{esc(title)}</h1>
-<p class="intro">{esc(identifier)} · {esc(event.get("scheduled_date"))} · {esc(event.get("venue"))}</p></header>
+<p class="intro">{esc(subtitle)}</p></header>
 <section><h2>Team lineups</h2>{table}<p>{esc(lineup.get("source"))}{source_link(lineup.get("url"))}</p></section>
 <section><h2>Match officials</h2>{("<ul>" + roles + "</ul>" + source_link(officials.get("url"))) if roles else "<p>Officials not available.</p>"}</section>
 <section><h2>Broadcast commentary</h2>{"".join(crew) or "<p>Commentary not available.</p>"}</section>
