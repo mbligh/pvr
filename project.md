@@ -96,3 +96,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - International flag rendering normalizes trailing Rugby and Women qualifiers in either order, preserving the original affiliation as the tooltip and leaving Atlas metadata unchanged.
 
 - Match-page international flags use a 56 × 40 CSS pixel box, preserving the image aspect ratio.
+
+- RugbyPass squad enrichment now also scans the 13 women's national squads listed on the WXV Global Series competition page (`--competition wxv`), for 44 squad pages by default across PWR, PREM, Nations Championship and WXV. Women's national squad matches enrich only existing women's player records, set `international` and `international_source_url`, verify bio URLs and rebuild the team membership index without overwriting club affiliations. The team list is currently static, matching the competition page at implementation time.
