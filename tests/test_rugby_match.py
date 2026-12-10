@@ -52,3 +52,37 @@ class MatchTests(unittest.TestCase):
         self.assertIn("id · Fri 04 Dec 2026</p>", page)
         self.assertNotIn("12:00 AM", page)
         self.assertIn("id · Ground</p>", render_match("id", {"venue": "Ground"}, {}))
+
+    def test_player_profile_metadata(self):
+        db = MagicMock()
+        event = {"_id": "canonical", "home": "Leicester", "away": "Sale"}
+        db.episodes.find.return_value.limit.return_value = [event]
+        db["pwr_lineups"].find_one.return_value = {
+            "home": [{"shirt_number": 1, "name": "Micke Gunter", "captain": True},
+                     {"shirt_number": 2, "name": "Unknown Player"}], "away": []}
+        photo = "https://eu-cdn.rugbypass.com/webp-images/images/players/head/12611.png.webp"
+        bio = "https://www.rugbypass.com/players/micke-gunter-1/"
+        db["players"].find.return_value = [
+            {"_id": "women:micke gunter", "rugbypass_url": bio,
+             "photo_url": photo, "international": "South Africa Women"}]
+        identifier = "Rugby_Womens_PWR-s2026e304"
+        event, lineup = load_match(db, identifier)
+        db["players"].find.assert_called_once_with(
+            {"_id": {"$in": ["women:micke gunter", "women:unknown player"]}},
+            {"rugbypass_url": 1, "photo_url": 1, "international": 1})
+        page = render_match(identifier, event, lineup)
+        self.assertIn(f'src="{photo}"', page)
+        self.assertIn(f'href="{bio}"', page)
+        self.assertIn('Micke Gunter</a> (c)', page)
+        self.assertIn('<span class="player-international">South Africa Women</span>', page)
+        self.assertIn('<span class="player-photo"></span>', page)
+        self.assertEqual(page.count('<span class="player-photo">'), 2)
+        self.assertEqual(page.count('<img '), 1)
+
+    def test_untrusted_player_metadata(self):
+        page = render_match("id", {}, {"home": [
+            {"shirt_number": 1, "name": "A", "photo_url": "https://other.example/photo.png",
+             "international": "<script>bad</script>"}]})
+        self.assertNotIn("other.example", page)
+        self.assertIn('<span class="player-photo"></span>', page)
+        self.assertIn("&lt;script&gt;bad&lt;/script&gt;", page)
