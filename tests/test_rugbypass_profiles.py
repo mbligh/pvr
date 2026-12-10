@@ -1,0 +1,57 @@
+import unittest
+from unittest.mock import MagicMock
+from schedulers.rugby.rugbypass_profiles import parse_profile, rebuild_teams
+
+URL = "https://www.rugbypass.com/players/micke-gunter-1/"
+CLUB = "https://www.rugbypass.com/teams/leicester-tigers-women/"
+PLAYER = {"_id": "women:micke gunter", "name": "Micke Gunter",
+          "rugbypass_url": URL, "club_source_url": CLUB,
+          "club": "Leicester Tigers Women"}
+HTML = f'''<link rel="canonical" href="{URL}">
+<h1>Micke Gunter</h1>
+<img alt="Sophie De Goede" data-src="https://eu-cdn.rugbypass.com/webp-images/images/players/head/7219.png.webp?maxw=36">
+<div class="head-shot-mobile"><img alt="Micke Gunter" data-src="https://eu-cdn.rugbypass.com/webp-images/images/players/head/12611.png.webp?maxw=300&amp;v=1796767223"></div>
+<a aria-label="Other Team" href="https://www.rugbypass.com/teams/other/">Navigation</a>
+<div class="player-teams"><h2>Micke Gunter Teams</h2><div class="teams-list">
+<a aria-label="South Africa Women" href="https://www.rugbypass.com/teams/south-africa-women/">
+<img data-src="https://eu-cdn.rugbypass.com/webp-images/images/team-images/logos/png/1013.png.webp?maxw=72">
+</a>
+<a aria-label="Leicester Tigers Women" href="{CLUB}">
+<img data-src="https://eu-cdn.rugbypass.com/webp-images/images/team-images/logos/png/100030396.png.webp?maxw=72">
+</a></div></div>'''
+
+
+class ProfileTests(unittest.TestCase):
+    def test_profile(self):
+        fields = parse_profile(HTML, PLAYER)
+        self.assertEqual(fields["international"], "South Africa Women")
+        self.assertEqual(fields["teams"], ["South Africa Women", "Leicester Tigers Women"])
+        self.assertEqual(fields["photo_url"], "https://eu-cdn.rugbypass.com/webp-images/images/players/head/12611.png.webp")
+        self.assertEqual(fields["team_affiliations"][1]["type"], "club")
+        self.assertEqual(fields["team_affiliations"][0]["logo_url"], "https://eu-cdn.rugbypass.com/webp-images/images/team-images/logos/png/1013.png.webp")
+        self.assertTrue(fields["rugbypass_verified"])
+
+    def test_identity_mismatch(self):
+        with self.assertRaises(ValueError):
+            parse_profile(HTML, dict(PLAYER, name="Other Player"))
+        with self.assertRaises(ValueError):
+            parse_profile(HTML, dict(PLAYER, rugbypass_url=URL.replace("-1/", "/")))
+
+    def test_multiple_national_teams_not_guessed(self):
+        html = HTML.replace("</a></div></div>", '</a><a aria-label="England Women" href="https://www.rugbypass.com/teams/england-women/"></a></div></div>')
+        self.assertNotIn("international", parse_profile(html, PLAYER))
+
+    def test_reverse_index(self):
+        db = MagicMock()
+        db.players.find.return_value = [dict(PLAYER, **parse_profile(HTML, PLAYER))]
+        self.assertEqual(rebuild_teams(db), 2)
+        calls = db.teams.update_one.call_args_list
+        self.assertEqual({call.args[0]["_id"] for call in calls},
+                         {"south-africa-women", "leicester-tigers-women"})
+        for call in calls:
+            self.assertEqual(call.args[1]["$set"]["players"], [PLAYER["_id"]])
+            self.assertTrue(call.kwargs["upsert"])
+
+
+if __name__ == "__main__":
+    unittest.main()
