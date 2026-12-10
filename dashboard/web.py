@@ -10,6 +10,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from inventory.scan import probe_video
 from .data import DashboardData, SERIES, filesize, quality
+from .match import load_match, render_match
 
 
 def esc(text):
@@ -225,6 +226,14 @@ def make_handler(data, *, quality_lookup=None, now_fn=None):
                     html_page = render_page(selected, rows,
                                             timezone=data.timezone, updated_at=now)
                     self.send(html_page, "text/html; charset=utf-8")
+                    return
+                if path.startswith("/match/"):
+                    identifier = path.removeprefix("/match/")
+                    match = load_match(data.database, identifier)
+                    if match is None:
+                        self.send("Match not found", "text/plain; charset=utf-8", status=404)
+                    else:
+                        self.send(render_match(identifier, *match), "text/html; charset=utf-8")
                     return
                 if path == "/api/quality":
                     selected = params.get("series", [""])[0]
