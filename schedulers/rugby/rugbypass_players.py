@@ -1,4 +1,4 @@
-"""Enrich known PWR players from RugbyPass club squad pages."""
+"""Enrich known PWR and PREM players from RugbyPass club squad pages."""
 import argparse
 import base64
 import json
@@ -19,6 +19,12 @@ PWR_TEAMS = (
     "harlequins-women", "leicester-tigers-women", "loughborough-lightning",
     "sale-sharks-women", "saracens-women", "ealing-trailfinders-women",
 )
+PREM_TEAMS = (
+    "bath", "bristol", "exeter-chiefs", "gloucester", "harlequins",
+    "leicester", "newcastle", "northampton", "sale", "saracens",
+)
+COMPETITIONS = {"pwr": (PWR_TEAMS, "Rugby_Womens_PWR"),
+                "prem": (PREM_TEAMS, "Rugby_Mens_Prem")}
 TEAM = re.compile(r"https://www\.rugbypass\.com/teams/[a-z0-9-]+/")
 BIO = re.compile(r"https://www\.rugbypass\.com/players/[a-z0-9-]+/")
 
@@ -94,8 +100,8 @@ def fetch(url):
         return data.decode("utf-8")
 
 
-def har_pages(path):
-    allowed = {ROOT + "/teams/" + slug + "/" for slug in PWR_TEAMS}
+def har_pages(path, teams=PWR_TEAMS):
+    allowed = {ROOT + "/teams/" + slug + "/" for slug in teams}
     for entry in json.loads(Path(path).read_text())["log"]["entries"]:
         url = entry["request"]["url"]
         response = entry["response"]
@@ -108,10 +114,12 @@ def har_pages(path):
         yield url, body
 
 
-def enrich(db, rows, *, apply=False):
+def enrich(db, rows, *, apply=False, series="Rugby_Womens_PWR"):
     grouped = defaultdict(list)
     for row in rows:
-        grouped[player_key("Rugby_Womens_PWR", row)].append(row)
+        key = player_key(series, row)
+        if key:
+            grouped[key].append(row)
     matched = conflicts = changed = 0
     for key, candidates in sorted(grouped.items()):
         signatures = {(r["rugbypass_url"], r["club"], r["rugbypass_id"]) for r in candidates}
@@ -146,31 +154,39 @@ def main():
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--har", help="Read saved team HTML from a HAR instead of fetching")
     parser.add_argument("--database", default=os.getenv("MONGODB_DATABASE", "pvr"))
+    parser.add_argument("--competition", choices=("all", "pwr", "prem"), default="all")
     args = parser.parse_args()
-    rows = []
-    failures = 0
-    if args.har:
-        for url, page in har_pages(args.har):
-            rows.extend(parse_squad(page, url))
-    else:
-        for i, slug in enumerate(PWR_TEAMS):
-            if i:
-                time.sleep(3)
-            url = ROOT + "/teams/" + slug + "/"
-            try:
-                rows.extend(parse_squad(fetch(url), url))
-            except (OSError, ValueError) as exc:
-                print(f"{url}: {exc}")
-                failures += 1
-                # Do not continue against a site that is refusing requests.
-                break
-        if failures:
-            return 1
-    if not rows:
+    selected = ("pwr", "prem") if args.competition == "all" else (args.competition,)
+    results = {}
+    all_rows = {}
+    for competition in selected:
+        teams, series = COMPETITIONS[competition]
+        rows = []
+        if args.har:
+            for url, page in har_pages(args.har, teams):
+                rows.extend(parse_squad(page, url))
+        else:
+            for slug in teams:
+                if all_rows or rows:
+                    time.sleep(3)
+                url = ROOT + "/teams/" + slug + "/"
+                try:
+                    rows.extend(parse_squad(fetch(url), url))
+                except (OSError, ValueError) as exc:
+                    print(f"{url}: {exc}")
+                    return 1
+        if not rows and not args.har:
+            parser.error(f"No squad data found for {competition}")
+        if rows:
+            all_rows[competition] = rows
+    if not all_rows:
         parser.error("No squad data found")
     with database_connection(args.database) as client:
-        result = enrich(client[args.database], rows, apply=args.apply)
-    print(json.dumps(dict(result, preview=not args.apply, roster_entries=len(rows))))
+        for competition, rows in all_rows.items():
+            result = enrich(client[args.database], rows, apply=args.apply,
+                            series=COMPETITIONS[competition][1])
+            results[competition] = dict(result, roster_entries=len(rows))
+    print(json.dumps(dict(results=results, preview=not args.apply)))
     return 0
 
 
