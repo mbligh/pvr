@@ -18,6 +18,7 @@ from collections import defaultdict
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
+from .pwr_http import pwr_headers
 from xml.etree import ElementTree
 
 from orchestration.polling import database_connection
@@ -97,10 +98,10 @@ def get_bytes(url, *, timeout=25, max_bytes=2_000_000):
     if not url.startswith(("https://www.world.rugby/", "https://www.thepwr.com/",
                            "https://rugby.icdb.tv/")):
         raise ValueError("Unexpected source URL")
-    request = Request(url, headers={
-        "User-Agent": "mbligh-pvr-crew/1.0 (+https://github.com/mbligh/pvr)",
-        "Accept": "text/html, application/xml, application/json;q=0.9",
-    })
+    agent = "mbligh-pvr-crew/1.0 (+https://github.com/mbligh/pvr)"
+    headers = (pwr_headers(url, agent) if url.startswith("https://www.thepwr.com/")
+               else {"User-Agent": agent, "Accept": "text/html, application/xml, application/json;q=0.9"})
+    request = Request(url, headers=headers)
     with urlopen(request, timeout=timeout) as response:
         raw = response.read(max_bytes + 1)
     if len(raw) > max_bytes:
