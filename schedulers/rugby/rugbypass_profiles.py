@@ -345,11 +345,15 @@ def run(db, args):
                 if "rugbypass_url" in locked and fields.get("rugbypass_url", player["rugbypass_url"]) != player["rugbypass_url"]:
                     raise ValueError("Discovered alternative differs from manually locked URL")
                 fields = {k: v for k, v in fields.items() if k not in locked}
+                unset = {"profile_retry_at": "", "profile_error": ""}
+                if "photo_url" in fields:
+                    fields["photo_source"] = "rugbypass"
+                    unset["pwr_photo_source_id"] = ""
                 fields["profile_checked_at"] = dt.datetime.now(UTC)
                 db.players.update_one({"_id": player["_id"],
                                        "rugbypass_url": player["rugbypass_url"],
                                        "manual_revision": player.get("manual_revision")},
-                                      {"$set": fields, "$unset": {"profile_retry_at": "", "profile_error": ""}})
+                                      {"$set": fields, "$unset": unset})
             success += 1
         except (OSError, ValueError) as exc:
             failures += 1

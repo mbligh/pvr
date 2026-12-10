@@ -121,3 +121,14 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
   concurrent manual changes with manual_revision. Explicit refresh uses the
   existing profile importer and cooldowns; retry reset clears freshness and
   retry state. The existing unauthenticated dashboard is trusted-LAN only.
+
+- PWR portrait fallback: `python3 -m schedulers.rugby.pwr_photos --apply`
+  fills only missing (unlocked) player photo_url fields, using exact PWR
+  lineup source IDs and club/season evidence from stored lineups or episodes.
+  The nine current PWR club slugs are explicit; historical seasons use the
+  lineup season year followed by 01. Try up to three recent combinations,
+  with bounded requests, spacing and persistent provider cooldowns. Validate
+  image MIME/signature before storing the PWR URL including seasonId and
+  size=highres; record photo_source and source ID. RugbyPass portraits take
+  precedence on later profile refresh. Match pages and the editor accept
+  both trusted image origins. Preview is default and performs network checks.

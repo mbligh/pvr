@@ -147,3 +147,18 @@ clears retry/freshness timestamps without fetching. Do not run manual refresh
 concurrently with scheduled profile imports. The editor uses POST and
 per-record revision-bound CSRF tokens; the LAN service remains unauthenticated.
 Keep TCP 8787 restricted to trusted clients.
+
+### PWR photo fallback
+
+For players without RugbyPass portraits, run:
+
+    python3 -m schedulers.rugby.pwr_photos --apply
+
+Without --apply this checks candidates without writes; --limit bounds HTTP
+requests (default 50), --player selects an exact Atlas ID, and --force
+ignores individual retry deadlines but not provider cooldowns. Use the
+same serialized scheduling approach as the existing profile importer.
+PWR image URLs retain both query parameters; the player editor accepts
+them as well as RugbyPass headshots. Existing and manually locked photos
+are not overwritten by the fallback. A valid image response cannot by
+itself distinguish a provider placeholder from a real portrait.

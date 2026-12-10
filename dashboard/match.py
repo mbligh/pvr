@@ -6,7 +6,7 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from .data import SERIES, event_time
-from .player_edit import edit_path
+from .player_edit import edit_path, portrait_url
 from schedulers.rugby.players import player_key, BASE
 from schedulers.rugby.rugbypass_profiles import NATIONS
 
@@ -118,8 +118,7 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
         name += " (c)" if p.get("captain") else ""
         photo = p.get("photo_url")
         image = ""
-        if isinstance(photo, str) and re.fullmatch(
-                r"https://eu-cdn\.rugbypass\.com/webp-images/images/players/head/[0-9]+\.(?:png|jpg|jpeg)\.webp", photo):
+        if portrait_url(photo):
             image = (f'<img src="{esc(photo)}" alt="" width="72" height="72" '
                      'loading="lazy" decoding="async" referrerpolicy="no-referrer">')
         international = international_flag(p.get("international"))

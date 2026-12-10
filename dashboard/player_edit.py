@@ -7,6 +7,7 @@ from urllib.parse import unquote
 from schedulers.rugby.players import bio_url
 from schedulers.rugby.rugbypass_players import BIO
 from schedulers.rugby.rugbypass_profiles import NATIONS, image_url
+from schedulers.rugby.pwr_photos import PHOTO
 
 FIELDS = ("name", "rugbypass_url", "club", "international", "photo_url",
           "rugbypass_verified", "rugbypass_reviewed_identity")
@@ -43,6 +44,12 @@ def find_player(db, path):
     return matches[0] if len(matches) == 1 else None
 
 
+def portrait_url(value):
+    if isinstance(value, str) and PHOTO.fullmatch(value):
+        return value
+    return image_url(value, "players/head") if isinstance(value, str) else None
+
+
 def player_update(player, form):
     def value(key):
         values = form.get(key, [""])
@@ -56,8 +63,8 @@ def player_update(player, form):
     if url and not BIO.fullmatch(url):
         raise ValueError("Use a canonical HTTPS RugbyPass player URL")
     photo = value("photo_url")
-    if photo and not image_url(photo, "players/head"):
-        raise ValueError("Use a RugbyPass CDN headshot URL")
+    if photo and not portrait_url(photo):
+        raise ValueError("Use a RugbyPass or PWR headshot URL")
     international = value("international")
     verified = value("rugbypass_verified") == "1"
     alias = value("profile_name")
@@ -68,7 +75,7 @@ def player_update(player, form):
                 else {"url": url, "name": alias, "source": "dashboard"} if alias else None)
     fields = dict(name=name, rugbypass_url=url or None, club=value("club") or None,
                   international=international or None,
-                  photo_url=image_url(photo, "players/head") if photo else None,
+                  photo_url=portrait_url(photo),
                   rugbypass_verified=verified, rugbypass_reviewed_identity=identity)
     changed = {k: v for k, v in fields.items() if player.get(k) != v}
     locks = set(player.get("manual_fields") or [])
@@ -81,6 +88,9 @@ def player_update(player, form):
         unset["club_source_url"] = ""
     if "international" in changed:
         unset["international_source_url"] = ""
+    if "photo_url" in changed:
+        changed["photo_source"] = "manual"
+        unset["pwr_photo_source_id"] = ""
     if not changed:
         return None
     update = {"$set": dict(changed, manual_fields=sorted(locks)),
@@ -96,7 +106,7 @@ def render_editor(player, token, *, message=""):
         locked = " · manual" if key in (player.get("manual_fields") or []) else ""
         return f'<label>{esc(label + locked)}<input name="{key}" value="{esc(value)}" maxlength="512"></label>'
     alias = (player.get("rugbypass_reviewed_identity") or {}).get("name") or ""
-    photo = image_url(player.get("photo_url"), "players/head")
+    photo = portrait_url(player.get("photo_url"))
     picture = f'<img class="editor-photo" src="{esc(photo)}" alt="Player photo">' if photo else ""
     options = sorted({n.replace("-", " ").title() + (" Women" if player["_id"].startswith("women:") else "")
                       for n in NATIONS})
