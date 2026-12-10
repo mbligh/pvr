@@ -74,10 +74,11 @@ class MatchTests(unittest.TestCase):
         self.assertIn(f'src="{photo}"', page)
         self.assertIn(f'href="{bio}"', page)
         self.assertIn('Micke Gunter</a> (c)', page)
-        self.assertIn('<span class="player-international">South Africa Women</span>', page)
+        self.assertIn('https://eu-cdn.rugbypass.com/images/flags/South-Africa.png', page)
+        self.assertIn('alt="South Africa Women" title="South Africa Women"', page)
         self.assertIn('<span class="player-photo"></span>', page)
         self.assertEqual(page.count('<span class="player-photo">'), 2)
-        self.assertEqual(page.count('<img '), 1)
+        self.assertEqual(page.count('<img '), 2)
 
     def test_untrusted_player_metadata(self):
         page = render_match("id", {}, {"home": [
