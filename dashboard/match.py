@@ -44,7 +44,7 @@ def international_flag(value):
               "united-states": "usa"}.get(nation, nation)
     if nation not in NATIONS:
         return esc(label)
-    filename = "USA" if nation == "usa" else nation.title()
+    filename = "United-States" if nation == "usa" else nation.title()
     url = "https://eu-cdn.rugbypass.com/images/flags/" + filename + ".png"
     return (f'<img class="player-flag" src="{esc(url)}" alt="{esc(label)}" '
             f'title="{esc(label)}" loading="lazy" decoding="async" '
@@ -111,7 +111,7 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
         image = ""
         if isinstance(photo, str) and re.fullmatch(
                 r"https://eu-cdn\.rugbypass\.com/webp-images/images/players/head/[0-9]+\.(?:png|jpg|jpeg)\.webp", photo):
-            image = (f'<img src="{esc(photo)}" alt="" width="36" height="36" '
+            image = (f'<img src="{esc(photo)}" alt="" width="72" height="72" '
                      'loading="lazy" decoding="async" referrerpolicy="no-referrer">')
         international = international_flag(p.get("international"))
         return (f'<div class="match-player"><span class="player-photo">{image}</span>'
