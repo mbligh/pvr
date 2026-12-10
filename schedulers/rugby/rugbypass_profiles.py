@@ -165,6 +165,42 @@ def fetch_profile(url):
         return data.decode("utf-8")
 
 
+def fetch_player_fields(player, delay):
+    url = player["rugbypass_url"]
+    try:
+        html = fetch_profile(url)
+    except HTTPError as original:
+        if original.code != 404:
+            raise
+        stem = re.sub(r"-[12]$", "", url.rstrip("/"))
+        for candidate in (stem + "-1/", stem + "-2/"):
+            if candidate == url:
+                continue
+            time.sleep(delay)
+            try:
+                html = fetch_profile(candidate)
+            except HTTPError as exc:
+                if exc.code == 404:
+                    continue
+                raise
+            # Squad verification applies only to the original URL.
+            # Require a matching name AND known team for a guessed replacement.
+            try:
+                fields = parse_profile(html, dict(player, rugbypass_url=candidate,
+                                                  rugbypass_verified=False))
+            except ValueError:
+                continue
+            known = {player.get("club_source_url"), player.get("international_source_url")} - {None, ""}
+            observed = {t["rugbypass_url"] for t in fields.get("team_affiliations", [])}
+            if not known.intersection(observed):
+                continue
+            fields["rugbypass_url"] = candidate
+            print(f'{player["_id"]}: corrected profile URL {url} -> {candidate}')
+            return fields
+        raise original
+    return parse_profile(html, player)
+
+
 def har_profiles(path):
     for entry in json.loads(Path(path).read_text())["log"]["entries"]:
         url = entry["request"]["url"]
@@ -263,8 +299,8 @@ def run(db, args):
         if html is None and index:
             time.sleep(args.delay)
         try:
-            fields = parse_profile(html if html is not None else
-                                   fetch_profile(player["rugbypass_url"]), player)
+            fields = (parse_profile(html, player) if html is not None
+                      else fetch_player_fields(player, args.delay))
             if args.apply:
                 fields["profile_checked_at"] = dt.datetime.now(UTC)
                 db.players.update_one({"_id": player["_id"],
