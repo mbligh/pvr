@@ -129,15 +129,15 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
 /* Reserve the same circular headshot slot even when no image is known. */
 .match-page .match-player {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) auto;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
-  min-height: 36px;
+  min-height: 72px;
 }
 .match-page .player-photo {
   display: block;
-  width: 36px;
-  height: 36px;
+  width: 72px;
+  height: 72px;
   overflow: hidden;
   border-radius: 50%;
 }
