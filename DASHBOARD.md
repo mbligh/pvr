@@ -27,24 +27,36 @@ from the LAN. Binding 0.0.0.0 exposes the page on all interfaces,
 WAN/DMZ access to TCP 8787 (or bind specifically to slagg's LAN IP).
 The service does not modify any media or Atlas records.
 
-For detached operation, first ensure no other process is using the port:
+## Boot service on slagg
+
+Install the service once:
 
 ```sh
 cd ~/pvr
-nohup ./pvr_dashboard --bind 0.0.0.0 --port 8787   > /home/mbligh/pvr-dashboard.log 2>&1 < /dev/null &
+sudo sh service/install
 ```
 
-Optional persistent startup using the existing user crontab
-(`crontab -e`) without Docker or systemd:
+The installer detects systemd or SysV init and enables the corresponding
+native service at boot. It does not start the service or kill an existing
+manual dashboard. Stop the old dashboard and remove any old dashboard
+`@reboot` cron entry before starting the service:
 
-```cron
-@reboot cd /home/mbligh/pvr && exec ./pvr_dashboard --bind 0.0.0.0 --port 8787 >> /home/mbligh/pvr-dashboard.log 2>&1
+```sh
+sudo service pvr_dashboard start
+sudo service pvr_dashboard status
+sudo service pvr_dashboard restart
+sudo service pvr_dashboard stop
 ```
 
-No service or cron entry is installed automatically by the repository.
-Stop with Ctrl+C in foreground or send SIGTERM to the `pvr_dashboard`
-process started via nohup/cron. The server closes its Atlas connection
-on shutdown.
+Both wrappers run as mbligh in /home/mbligh/pvr, with HOME set so the
+existing ~/.mongodb/pvr credentials are used. They listen on 0.0.0.0:8787;
+retain trusted-LAN firewall restrictions. Systemd retries on failures after
+15 seconds and logs to the journal (`sudo journalctl -u pvr_dashboard -n 100`).
+SysV logs to /var/log/pvr_dashboard/dashboard.log and does not automatically
+retry a failed process. The service requires the sports directory and
+working network/Atlas connection. Pull updates and restart with
+`sudo service pvr_dashboard restart`. Rerun the installer if service
+definitions change.
 
 ## Page behavior
 
