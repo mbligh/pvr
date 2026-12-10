@@ -88,3 +88,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - Dashboard Content-Security-Policy permits images from its own origin and https://eu-cdn.rugbypass.com for player portraits; scripts and connections remain same-origin.
 
 - RugbyPass profile identity validation normalizes punctuation, accents and whitespace. Squad-verified URLs with a provider player ID and valid club source can accept alternate display names, but canonical URLs must still match exactly. Photos match either accepted name; identity failures log both expected and observed values.
+
+- RugbyPass squad enrichment includes the 12 Nations Championship national teams (`--competition nations`) in addition to PWR and PREM; default `all` scans 31 squads. National squad matches set the single international affiliation and source URL without changing club metadata, and rebuild the reverse team index. Match pages render recognized international affiliations using the RugbyPass CDN flag icons, with the full affiliation in alt text and tooltips; unknown labels remain text. Flag filenames are derived from known country names and aliases.
