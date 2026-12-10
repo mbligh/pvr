@@ -94,3 +94,13 @@ class MatchTests(unittest.TestCase):
         for label, filename in (("USA Women", "United-States"), ("United States", "United-States"), ("New Zealand Women", "New-Zealand"), ("England Women", "England")):
             with self.subTest(label=label):
                 self.assertIn(f"/images/flags/{filename}.png", international_flag(label))
+
+    def test_rugby_flag_aliases(self):
+        from dashboard.match import international_flag
+        for country in ("England", "Scotland", "Wales", "Ireland"):
+            for suffix in ("", " Rugby", " Women", " Rugby Women", " Women Rugby"):
+                label = country + suffix
+                with self.subTest(label=label):
+                    result = international_flag(label)
+                    self.assertIn(f"/images/flags/{country}.png", result)
+                    self.assertIn(f'title="{label}"', result)
