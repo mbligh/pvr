@@ -128,7 +128,8 @@ def parse_profile(html, player):
     if (name_key(actual_name) != name_key(expected_name)
             and not (player.get("rugbypass_verified") is True
                      and player.get("rugbypass_id")
-                     and TEAM.fullmatch(player.get("club_source_url") or ""))):
+                     and (TEAM.fullmatch(player.get("club_source_url") or "")
+                          or TEAM.fullmatch(player.get("international_source_url") or "")))):
         raise ValueError("Profile name mismatch: " + details)
     teams = list(parser.teams.values())
     for team in teams:
@@ -181,13 +182,19 @@ def rebuild_teams(db):
     # Rebuild only our managed membership arrays; retain other team metadata.
     teams = {}
     for player in db.players.find({}, {"team_affiliations": 1, "club": 1,
-                                       "club_source_url": 1}):
+                                       "club_source_url": 1, "international": 1,
+                                       "international_source_url": 1}):
         affiliations = list(player.get("team_affiliations") or [])
         url = player.get("club_source_url") or ""
         if player.get("club") and TEAM.fullmatch(url):
             slug = url.rstrip("/").rsplit("/", 1)[-1]
             affiliations.append({"_id": slug, "name": player["club"],
                                  "type": "club", "rugbypass_url": url})
+        url = player.get("international_source_url") or ""
+        if player.get("international") and TEAM.fullmatch(url):
+            slug = url.rstrip("/").rsplit("/", 1)[-1]
+            affiliations.append({"_id": slug, "name": player["international"],
+                                 "type": "international", "rugbypass_url": url})
         for team in affiliations:
             key = team["_id"]
             record = teams.setdefault(key, {"name": team["name"], "type": team["type"],
