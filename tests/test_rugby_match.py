@@ -83,9 +83,9 @@ class MatchTests(unittest.TestCase):
 
     def test_untrusted_player_metadata(self):
         page = render_match("id", {}, {"home": [
-            {"shirt_number": 1, "name": "A", "photo_url": "https://other.example/photo.png",
+            {"shirt_number": 1, "name": "A", "photo_url": "javascript:alert(1)",
              "international": "<script>bad</script>"}]})
-        self.assertNotIn("other.example", page)
+        self.assertNotIn("javascript:alert(1)", page)
         self.assertIn('<span class="player-photo"></span>', page)
         self.assertIn("&lt;script&gt;bad&lt;/script&gt;", page)
 

@@ -59,7 +59,19 @@ class PWRPhotoTests(unittest.TestCase):
 
     def test_dashboard_and_editor(self):
         self.assertEqual(portrait_url(URL), URL)
-        self.assertIsNone(portrait_url(URL.replace("www.thepwr.com", "example.org")))
+        for external in ("https://example.org/headshot?size=large&v=2", "http://example.org/photo.png"):
+            self.assertEqual(portrait_url(external), external)
+            update = player_update(PLAYER, {"name": ["Ali Coleman"], "photo_url": [external]})
+            self.assertEqual(update["$set"]["photo_url"], external)
+            self.assertIn("photo_url", update["$set"]["manual_fields"])
+            page = render_match("fixture", {}, {"home": [dict(PLAYER, shirt_number=1, photo_url=external)]})
+            self.assertIn('src="' + external.replace("&", "&amp;") + '"', page)
+        for invalid in ("javascript:alert(1)", "data:image/png;base64,AAAA", "file:///tmp/photo.png",
+                        "//example.org/photo.png", "https://", "https://user@example.org/a",
+                        "https://example.org:bad/a", "https://example.org/a b"):
+            self.assertIsNone(portrait_url(invalid))
+            with self.assertRaises(ValueError):
+                player_update(PLAYER, {"name": ["Ali Coleman"], "photo_url": [invalid]})
         page = render_match("fixture", {}, {"home": [dict(PLAYER, shirt_number=1, photo_url=URL)]})
         self.assertIn("seasonId=202601&amp;size=highres", page)
         update = player_update(PLAYER, {"name": ["Ali Coleman"], "photo_url": [URL]})

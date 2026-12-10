@@ -2,12 +2,11 @@
 import hashlib
 import html
 import re
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from schedulers.rugby.players import bio_url
 from schedulers.rugby.rugbypass_players import BIO
-from schedulers.rugby.rugbypass_profiles import NATIONS, image_url
-from schedulers.rugby.pwr_photos import PHOTO
+from schedulers.rugby.rugbypass_profiles import NATIONS
 
 FIELDS = ("name", "rugbypass_url", "club", "international", "photo_url",
           "rugbypass_verified", "rugbypass_reviewed_identity")
@@ -45,9 +44,18 @@ def find_player(db, path):
 
 
 def portrait_url(value):
-    if isinstance(value, str) and PHOTO.fullmatch(value):
-        return value
-    return image_url(value, "players/head") if isinstance(value, str) else None
+    # Browser-loaded images only; never fetch arbitrary URLs server-side.
+    if not isinstance(value, str) or any(c.isspace() or ord(c) < 32 or c == "\\" for c in value):
+        return None
+    try:
+        parsed = urlsplit(value)
+        if (parsed.scheme in ("http", "https") and parsed.hostname
+                and parsed.username is None and parsed.password is None):
+            parsed.port  # Reject malformed ports.
+            return value
+    except ValueError:
+        pass
+    return None
 
 
 def player_update(player, form):
@@ -64,7 +72,7 @@ def player_update(player, form):
         raise ValueError("Use a canonical HTTPS RugbyPass player URL")
     photo = value("photo_url")
     if photo and not portrait_url(photo):
-        raise ValueError("Use a RugbyPass or PWR headshot URL")
+        raise ValueError("Use a valid HTTP or HTTPS image URL")
     international = value("international")
     verified = value("rugbypass_verified") == "1"
     alias = value("profile_name")

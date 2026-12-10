@@ -159,6 +159,7 @@ requests (default 50), --player selects an exact Atlas ID, and --force
 ignores individual retry deadlines but not provider cooldowns. Use the
 same serialized scheduling approach as the existing profile importer.
 PWR image URLs retain both query parameters; the player editor accepts
-them as well as RugbyPass headshots. Existing and manually locked photos
+them as well as manually supplied HTTP(S) image URLs from any host.
+Existing and manually locked photos
 are not overwritten by the fallback. A valid image response cannot by
 itself distinguish a provider placeholder from a real portrait.

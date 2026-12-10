@@ -131,6 +131,8 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
   image MIME/signature before storing the PWR URL including seasonId and
   size=highres; record photo_source and source ID. RugbyPass portraits take
   precedence on later profile refresh. Match pages and the editor accept
-  both trusted image origins. Preview is default and performs network checks.
+  any absolute HTTP(S) image URL, including manually supplied external portraits.
+  Images are loaded by the browser, not fetched by the dashboard server.
+  Preview is default and performs network checks.
 
 - Dashboard player edit forms use same-origin referrer policy (no external referrer), accept legacy null Origin only with same-origin Fetch Metadata and a valid editor token, and return a specific cross-origin rejection message.

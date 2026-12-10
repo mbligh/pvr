@@ -287,7 +287,7 @@ class DashboardTests(unittest.TestCase):
                 self.assertIn("Rugby_Womens_PWR", page)
                 self.assertIn("Installed", page)
                 self.assertIn('rel="icon" href="/favicon.ico" type="image/x-icon"', page)
-                self.assertIn("img-src 'self'", headers["Content-Security-Policy"])
+                self.assertIn("img-src 'self' https: http:;", headers["Content-Security-Policy"])
 
                 status, headers, icon = request("/favicon.ico", binary=True)
                 self.assertEqual(status, 200)
