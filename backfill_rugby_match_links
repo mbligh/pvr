@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Append match links to existing canonical rugby NFOs; preview by default."""
+import argparse
+import os
+from pathlib import Path
+import re
+import stat
+import tempfile
+from xml.etree import ElementTree as ET
+
+from dashboard.data import SERIES
+from schedulers.rugby.match_link import append_match_link
+
+
+def update(path, identifier, apply=False):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Not a regular NFO")
+    original = path.read_bytes()
+    before = path.stat()
+    root = ET.fromstring(original)
+    if root.tag != "episodedetails":
+        raise ValueError("Not an episode NFO")
+    season, episode = identifier.rsplit("-s", 1)[1].split("e")
+    if int(root.findtext("season", "-1")) != int(season) or int(root.findtext("episode", "-1")) != int(episode):
+        raise ValueError("Episode identity mismatch")
+    plot = root.find("plot")
+    if plot is None or len(plot):
+        raise ValueError("Missing or structured plot")
+    new = append_match_link(plot.text, identifier)
+    if new == plot.text:
+        return False
+    # Change only the plot element, preserving other XML and formatting.
+    pattern = rb"(<plot(?:\s[^>]*)?>)(.*?)(</plot\s*>)"
+    from xml.sax.saxutils import escape
+    changed, count = re.subn(pattern, lambda m: m[1] + escape(new).encode("utf-8") + m[3], original, flags=re.S)
+    if count != 1 or ET.fromstring(changed).findtext("plot") != new:
+        raise ValueError("Cannot safely replace plot")
+    if apply:
+        fd, temporary = tempfile.mkstemp(prefix=".match-nfo-", dir=path.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                if (before.st_uid, before.st_gid) != (os.fstat(stream.fileno()).st_uid, os.fstat(stream.fileno()).st_gid):
+                    os.fchown(stream.fileno(), before.st_uid, before.st_gid)
+                os.fchmod(stream.fileno(), stat.S_IMODE(before.st_mode))
+                stream.write(changed)
+                stream.flush()
+                os.fsync(stream.fileno())
+            current = path.lstat()
+            if (current.st_ino, current.st_dev, current.st_mtime_ns, current.st_size) != (before.st_ino, before.st_dev, before.st_mtime_ns, before.st_size):
+                raise ValueError("NFO changed during update")
+            os.replace(temporary, path)
+        finally:
+            Path(temporary).unlink(missing_ok=True)
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path("/data/sports"))
+    parser.add_argument("--series", choices=[s for s in SERIES if s.startswith("Rugby_")], action="append")
+    parser.add_argument("--apply", action="store_true")
+    args = parser.parse_args()
+    failures = 0
+    for series in args.series or [s for s in SERIES if s.startswith("Rugby_")]:
+        directory = args.root / series
+        if directory.is_symlink():
+            continue
+        for season in sorted(directory.glob("Season_*")):
+            if season.is_symlink():
+                continue
+            for path in sorted(season.glob("*.nfo")):
+                match = re.fullmatch(re.escape(series) + r"-s([0-9]{4})e([0-9]{3,4})-.+\.nfo", path.name)
+                if not match or season.name != "Season_" + match[1]:
+                    continue
+                try:
+                    if update(path, f"{series}-s{match[1]}e{match[2]}", args.apply):
+                        print(("Updated" if args.apply else "Would update"), path)
+                except (OSError, ValueError, ET.ParseError) as exc:
+                    print("Skipped", path, exc)
+                    failures += 1
+    return int(bool(failures))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
