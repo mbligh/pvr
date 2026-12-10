@@ -6,6 +6,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 from collections import defaultdict
 from html.parser import HTMLParser
 from pathlib import Path
@@ -29,7 +30,11 @@ CDN = "https://eu-cdn.rugbypass.com"
 
 
 def name_key(name):
-    return " ".join(name.casefold().split())
+    normalized = unicodedata.normalize("NFKD", name.casefold())
+    normalized = "".join(c for c in normalized if not unicodedata.combining(c))
+    normalized = re.sub(r"['’‘ʼ]", "", normalized)
+    normalized = "".join(" " if unicodedata.category(c) == "Pd" else c for c in normalized)
+    return " ".join(normalized.split())
 
 
 def image_url(value, kind):
@@ -110,16 +115,28 @@ class ProfileParser(HTMLParser):
 def parse_profile(html, player):
     parser = ProfileParser()
     parser.feed(html)
-    if (name_key("".join(parser.name)) != name_key(player["name"])
-            or parser.canonical != player["rugbypass_url"]):
-        raise ValueError("Profile identity does not match player")
+    actual_name = " ".join("".join(parser.name).split())
+    expected_name = player["name"]
+    expected_url = player["rugbypass_url"]
+    actual_url = urljoin(ROOT, parser.canonical) if parser.canonical else None
+    details = (f"expected name={expected_name!r}, canonical={expected_url!r}; "
+               f"actual name={actual_name!r}, canonical={actual_url!r}")
+    if actual_url != expected_url or not BIO.fullmatch(expected_url):
+        raise ValueError("Profile canonical URL mismatch: " + details)
+    if not actual_name:
+        raise ValueError("Missing profile heading: " + details)
+    if (name_key(actual_name) != name_key(expected_name)
+            and not (player.get("rugbypass_verified") is True
+                     and player.get("rugbypass_id")
+                     and TEAM.fullmatch(player.get("club_source_url") or ""))):
+        raise ValueError("Profile name mismatch: " + details)
     teams = list(parser.teams.values())
     for team in teams:
         if team["rugbypass_url"] == player.get("club_source_url"):
             team["type"] = "club"
     national = [t["name"] for t in teams if t["type"] == "international"]
     photos = {url for name, url in parser.images
-              if name_key(name) == name_key(player["name"])}
+              if name_key(name) in {name_key(actual_name), name_key(expected_name)}}
     result = {"rugbypass_verified": True}
     if teams:
         result["teams"] = [t["name"] for t in teams]
