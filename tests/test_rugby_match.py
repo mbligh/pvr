@@ -72,6 +72,7 @@ class MatchTests(unittest.TestCase):
             {"rugbypass_url": 1, "photo_url": 1, "international": 1})
         page = render_match(identifier, event, lineup)
         self.assertIn(f'src="{photo}"', page)
+        self.assertIn('width="72" height="72"', page)
         self.assertIn(f'href="{bio}"', page)
         self.assertIn('Micke Gunter</a> (c)', page)
         self.assertIn('https://eu-cdn.rugbypass.com/images/flags/South-Africa.png', page)
@@ -87,3 +88,9 @@ class MatchTests(unittest.TestCase):
         self.assertNotIn("other.example", page)
         self.assertIn('<span class="player-photo"></span>', page)
         self.assertIn("&lt;script&gt;bad&lt;/script&gt;", page)
+
+    def test_flag_filenames(self):
+        from dashboard.match import international_flag
+        for label, filename in (("USA Women", "United-States"), ("United States", "United-States"), ("New Zealand Women", "New-Zealand"), ("England Women", "England")):
+            with self.subTest(label=label):
+                self.assertIn(f"/images/flags/{filename}.png", international_flag(label))
