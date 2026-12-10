@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from .data import SERIES, event_time
 from schedulers.rugby.players import player_key, BASE
+from schedulers.rugby.rugbypass_profiles import NATIONS
 
 ID = re.compile(r"(Rugby_[A-Za-z0-9_]+)-s([0-9]{4})e([0-9]{3,4})")
 COLLECTIONS = {"Rugby_Womens_PWR": "pwr_lineups", "Rugby_Mens_Prem": "prem_lineups"}
@@ -29,6 +30,25 @@ def source_link(url):
     except ValueError:
         return ""
     return f' <a href="{esc(url)}" rel="noreferrer">Source</a>'
+
+
+def international_flag(value):
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    label = value.strip()
+    nation = label.casefold().removesuffix(" women").strip().replace(" ", "-")
+    nation = {"all-blacks": "new-zealand", "black-ferns": "new-zealand",
+              "springboks": "south-africa", "springbok": "south-africa",
+              "wallabies": "australia", "wallaroos": "australia",
+              "england-red-roses": "england", "red-roses": "england",
+              "united-states": "usa"}.get(nation, nation)
+    if nation not in NATIONS:
+        return esc(label)
+    filename = "USA" if nation == "usa" else nation.title()
+    url = "https://eu-cdn.rugbypass.com/images/flags/" + filename + ".png"
+    return (f'<img class="player-flag" src="{esc(url)}" alt="{esc(label)}" '
+            f'title="{esc(label)}" loading="lazy" decoding="async" '
+            'referrerpolicy="no-referrer">')
 
 
 def load_match(db, identifier):
@@ -93,7 +113,7 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
                 r"https://eu-cdn\.rugbypass\.com/webp-images/images/players/head/[0-9]+\.(?:png|jpg|jpeg)\.webp", photo):
             image = (f'<img src="{esc(photo)}" alt="" width="36" height="36" '
                      'loading="lazy" decoding="async" referrerpolicy="no-referrer">')
-        international = esc(p.get("international"))
+        international = international_flag(p.get("international"))
         return (f'<div class="match-player"><span class="player-photo">{image}</span>'
                 f'<span class="player-name">{name}</span>'
                 f'<span class="player-international">{international}</span></div>')
