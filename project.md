@@ -94,3 +94,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - Match headshots and empty portrait slots are 72 × 72 CSS pixels. RugbyPass US flags use the confirmed United-States.png filename (including USA aliases).
 
 - International flag rendering normalizes trailing Rugby and Women qualifiers in either order, preserving the original affiliation as the tooltip and leaving Atlas metadata unchanged.
+
+- Match-page international flags use a 56 × 40 CSS pixel box, preserving the image aspect ratio.
