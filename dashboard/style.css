@@ -135,7 +135,7 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
 /* Reserve the same circular headshot slot even when no image is known. */
 .match-page .match-player {
   display: grid;
-  grid-template-columns: 72px minmax(0, max-content) auto;
+  grid-template-columns: 72px minmax(0, 180px) 56px;
   justify-content: start;
   align-items: center;
   gap: 10px;
@@ -165,7 +165,8 @@ footer { margin-top: 19px; color: var(--muted); font-size: 11px;
   color: var(--muted);
   font-size: 12px;
   white-space: normal;
-  max-width: 130px;
+  max-width: 56px;
+  overflow-wrap: anywhere;
 }
 
 .match-page .player-flag {
