@@ -103,3 +103,16 @@ python3 -m unittest discover -s tests -p 'test_pvr_dashboard.py' -v
 Tests use fake Atlas collections and temporary media trees, including
 real localhost HTTP requests. The server does not need a live Atlas
 connection to run these tests.
+
+## Rugby match information
+
+Each numbered rugby episode has a stable URL, e.g. http://slagg:8787/match/Rugby_Womens_PWR-s2026e301. Every request reads Atlas directly; no provider calls or database writes. Missing lineups or crew are displayed independently. External source pages may contain spoilers. New rugby NFO plots include an HTML link. Set `PVR_MATCH_BASE_URL` when importing fixtures or backfilling to override the default http://slagg:8787.
+
+Existing canonical episode sidecars can be updated without changing recordings:
+
+```sh
+python3 backfill_rugby_match_links --series Rugby_Womens_PWR
+python3 backfill_rugby_match_links --series Rugby_Womens_PWR --apply
+```
+
+Omit --series for all rugby series. Preview is default; applied updates preserve other XML bytes and file ownership/mode, skipping malformed or mismatched NFOs. Run while filing/inventory jobs are idle. Refresh affected Jellyfin episode metadata after updating. Restart the dashboard after pulling changes.
