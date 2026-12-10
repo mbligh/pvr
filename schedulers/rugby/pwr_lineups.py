@@ -4,6 +4,8 @@ import json
 import re
 import urllib.request
 
+from .pwr_http import pwr_headers
+
 SERIES = "Rugby_Womens_PWR"
 FIXTURE_ID = re.compile(r"^Rugby_Womens_PWR:pwr-(\d+)@mbligh\.github\.io$")
 UTC = dt.timezone.utc
@@ -30,9 +32,8 @@ def fixture_id(episode):
 
 
 def fetch(fixture):
-    req = urllib.request.Request(
-        f"https://www.thepwr.com/api/oval/lineup/match/{fixture}",
-        headers={"User-Agent": "pvr-lineups/1.0", "Accept": "application/json"})
+    url = f"https://www.thepwr.com/api/oval/lineup/match/{fixture}"
+    req = urllib.request.Request(url, headers=pwr_headers(url, "pvr-lineups/1.0"))
     with urllib.request.urlopen(req, timeout=30) as reply:
         payload = json.load(reply)
     # The provider sometimes knows the fixture from its season listing but
