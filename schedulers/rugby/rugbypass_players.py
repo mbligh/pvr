@@ -25,9 +25,15 @@ PREM_TEAMS = (
 )
 NATIONS_TEAMS = ("argentina", "australia", "england", "fiji", "france", "ireland",
                  "italy", "japan", "new-zealand", "scotland", "south-africa", "wales")
+WXV_TEAMS = ("australia-women", "canada-women", "england-women", "france-women",
+             "ireland-women", "italy-women", "japan-women", "new-zealand-women",
+             "scotland-women", "south-africa-women", "spain-women", "usa-women",
+             "wales-women")
+INTERNATIONAL_SERIES = {"Rugby_Mens_Nations", "Rugby_Womens_WXV"}
 COMPETITIONS = {"pwr": (PWR_TEAMS, "Rugby_Womens_PWR"),
                 "prem": (PREM_TEAMS, "Rugby_Mens_Prem"),
-                "nations": (NATIONS_TEAMS, "Rugby_Mens_Nations")}
+                "nations": (NATIONS_TEAMS, "Rugby_Mens_Nations"),
+                "wxv": (WXV_TEAMS, "Rugby_Womens_WXV")}
 TEAM = re.compile(r"https://www\.rugbypass\.com/teams/[a-z0-9-]+/")
 BIO = re.compile(r"https://www\.rugbypass\.com/players/[a-z0-9-]+/")
 
@@ -142,7 +148,7 @@ def enrich(db, rows, *, apply=False, series="Rugby_Womens_PWR"):
             continue
         matched += 1
         fields = {k: v for k, v in row.items() if k != "name" and v}
-        if series == "Rugby_Mens_Nations":
+        if series in INTERNATIONAL_SERIES:
             fields["international"] = fields.pop("club")
             fields["international_source_url"] = fields.pop("club_source_url")
         fields["rugbypass_verified"] = True
