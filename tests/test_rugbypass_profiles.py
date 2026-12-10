@@ -53,5 +53,22 @@ class ProfileTests(unittest.TestCase):
             self.assertTrue(call.kwargs["upsert"])
 
 
+    def test_normalized_name(self):
+        from schedulers.rugby.rugbypass_profiles import name_key
+        self.assertEqual(name_key("Énoch Opoku-Gyamfi"), name_key("Enoch Opoku Gyamfi"))
+        self.assertEqual(name_key("O’Connor"), name_key("O'Connor"))
+
+    def test_verified_profile_alias(self):
+        player = dict(PLAYER, name="Different Display Name",
+                      rugbypass_verified=True, rugbypass_id="237707")
+        fields = parse_profile(HTML, player)
+        self.assertIn("photo_url", fields)
+        self.assertEqual(fields["international"], "South Africa Women")
+        with self.assertRaisesRegex(ValueError, "canonical URL mismatch"):
+            parse_profile(HTML, dict(player, rugbypass_url=URL.replace("-1/", "/")))
+        with self.assertRaisesRegex(ValueError, "name mismatch"):
+            parse_profile(HTML, dict(player, rugbypass_verified=False))
+
+
 if __name__ == "__main__":
     unittest.main()
