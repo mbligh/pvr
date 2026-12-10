@@ -86,3 +86,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - Match team sheets retrieve player photos and single international affiliations with the existing batched player metadata lookup. Each player has a fixed circular 36px headshot slot (empty if missing), linked name and right-aligned national affiliation. Photos are loaded lazily from the RugbyPass CDN by the browser; no remote fetch is performed by the dashboard server. The table scrolls horizontally on narrow displays.
 
 - Dashboard Content-Security-Policy permits images from its own origin and https://eu-cdn.rugbypass.com for player portraits; scripts and connections remain same-origin.
+
+- RugbyPass profile identity validation normalizes punctuation, accents and whitespace. Squad-verified URLs with a provider player ID and valid club source can accept alternate display names, but canonical URLs must still match exactly. Photos match either accepted name; identity failures log both expected and observed values.
