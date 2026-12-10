@@ -200,7 +200,7 @@ def make_handler(data, *, quality_lookup=None, now_fn=None):
             self.send_header("Content-Length", str(len(payload)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Referrer-Policy", "same-origin")
             self.send_header("X-Frame-Options", "DENY")
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; style-src 'self'; "
@@ -280,10 +280,16 @@ def make_handler(data, *, quality_lookup=None, now_fn=None):
                 if not path.startswith("/player/"):
                     self.send("Not found", "text/plain; charset=utf-8", status=404)
                     return
-                if (self.headers.get("Sec-Fetch-Site") == "cross-site"
-                        or (self.headers.get("Origin") and
-                            self.headers["Origin"] != "http://" + self.headers.get("Host", ""))):
-                    self.send("Forbidden", "text/plain; charset=utf-8", status=403)
+                origin = self.headers.get("Origin")
+                fetch_site = self.headers.get("Sec-Fetch-Site")
+                expected_origin = "http://" + self.headers.get("Host", "")
+                # Older editor pages used no-referrer, which can serialize
+                # same-origin form POSTs as Origin: null. Permit only when
+                # fetch metadata confirms same-origin; the token is still required.
+                if (fetch_site in ("cross-site", "same-site")
+                        or (origin and origin != expected_origin
+                            and not (origin == "null" and fetch_site == "same-origin"))):
+                    self.send("Forbidden: cross-origin player edit", "text/plain; charset=utf-8", status=403)
                     return
                 length = int(self.headers.get("Content-Length", "0"))
                 if not 0 < length <= 16384 or self.headers.get_content_type() != "application/x-www-form-urlencoded":

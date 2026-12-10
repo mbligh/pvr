@@ -84,7 +84,15 @@ class EditorTests(unittest.TestCase):
         self.assertEqual(request("POST", dict(FORM, action="save", token="invalid"))[0], 403)
         self.assertEqual(request("POST", dict(FORM, action="save", token=token),
                                  Origin="https://evil.example")[0], 403)
+        self.assertEqual(request("POST", dict(FORM, action="save", token=token),
+                                 Origin="null", **{"Sec-Fetch-Site": "cross-site"})[0], 403)
+        self.assertEqual(request("POST", dict(FORM, action="save", token="invalid"),
+                                 Origin="null", **{"Sec-Fetch-Site": "same-origin"})[0], 403)
+        self.assertEqual(request("POST", dict(FORM, action="save", token=token),
+                                 Origin="null")[0], 403)
         db.players.update_one.assert_not_called()
+        self.assertEqual(request("POST", dict(FORM, action="save", token=token),
+                                 Origin="null", **{"Sec-Fetch-Site": "same-origin"})[0], 200)
         self.assertEqual(request("POST", dict(FORM, action="save", token=token))[0], 200)
         self.assertEqual(db.players.update_one.call_args.args[0]["_id"], PLAYER["_id"])
         self.assertEqual(request("POST", {"action": "reset", "token": token})[0], 200)
