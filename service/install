@@ -1,6 +1,8 @@
 #!/bin/sh
 # Install the appropriate service for this host; do not start it automatically.
 set -eu
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
 if [ "$(id -u)" -ne 0 ]; then
     echo "Run with sudo: sudo sh service/install" >&2
     exit 1
@@ -15,6 +17,15 @@ if [ -d /run/systemd/system ]; then
     systemctl daemon-reload
     systemctl enable pvr_dashboard.service
 else
+    install -d -m 0755 -o root -g root /var/log/pvr_dashboard
+    LOG=/var/log/pvr_dashboard/dashboard.log
+    if [ -L "$LOG" ] || { [ -e "$LOG" ] && [ ! -f "$LOG" ]; }; then
+        echo "Unsafe dashboard log path" >&2
+        exit 1
+    fi
+    if [ ! -e "$LOG" ]; then
+        install -m 0640 -o mbligh -g "$(id -gn mbligh)" /dev/null "$LOG"
+    fi
     install -m 0755 "$HERE/pvr_dashboard.init" /etc/init.d/pvr_dashboard
     update-rc.d pvr_dashboard defaults
 fi
