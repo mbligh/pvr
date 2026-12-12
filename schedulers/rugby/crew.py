@@ -54,7 +54,8 @@ ROLES = {
     "foul play review officer": "fpro",
 }
 COMPETITIONS = {
-    "Rugby_Womens_PWR": ("english women's premiership",),
+    "Rugby_Womens_PWR": ("english women's premiership",
+                         "english premiership women's rugby"),
     "Rugby_Mens_Nations": ("nations championship",),
     "Rugby_Womens_WXV": ("wxv womens series", "wxv women's series", "wxv"),
     "Rugby_Mens_6N": ("six nations", "men's six nations"),
@@ -147,6 +148,8 @@ def pwr_season_id(episode):
 
 def parse_icdb_sitemap(xml):
     root = ElementTree.fromstring(xml)
+    if root.tag.rsplit("}", 1)[-1] != "urlset":
+        raise ElementTree.ParseError("Expected an ICDb URL sitemap")
     entries = []
     for entry in root.findall("{*}url"):
         loc = entry.findtext("{*}loc") or ""
@@ -414,10 +417,16 @@ def run(db, *, start, end, series=None, sources=None, apply=False,
                     counters["pwr_matches"] += 1
 
     if "icdb" in sources:
-        raw = retrieve(ICDB_SITEMAP)
+        eligible = {ep["_id"]: ep for ep in episodes
+                    if ep.get("series_id") in COMPETITIONS}
+        # An absent crew is not evidence that the provider was checked.
+        # Persist the outcome of this attempt separately from the actual crew.
+        outcomes = dict.fromkeys(eligible, "source_error")
+        raw = retrieve(ICDB_SITEMAP) if eligible else None
         if raw is not None:
             try:
                 links = parse_icdb_sitemap(raw)
+                outcomes = dict.fromkeys(eligible, "no_candidate")
             except ElementTree.ParseError:
                 links = []
                 emit({"type": "source_error", "url": ICDB_SITEMAP,
@@ -435,14 +444,24 @@ def run(db, *, start, end, series=None, sources=None, apply=False,
                     continue
                 slug_teams = [normalize_team(re.sub(r"^\d+-", "", pieces[0]).replace("-", " ")),
                               normalize_team(pieces[1].replace("-", " "))]
-                matches = [ep for ep in episodes if
+                matches = [ep for ep in eligible.values() if
                            normalize_team(ep.get("home")) == slug_teams[0] and
                            normalize_team(ep.get("away")) == slug_teams[1]]
                 if matches:
-                    candidates.append((url, matches))
-            for url, possible in candidates[:max_icdb]:
+                    candidates.append((url, day, matches))
+            # Prioritize recent sitemap entries before spending the finite budget
+            # on old fixtures. Lastmod is only a hint, never a match criterion.
+            candidates.sort(key=lambda item: (item[1], item[0]), reverse=True)
+            incomplete = set()
+            verified = set()
+            for _, _, possible in candidates[max_icdb:]:
+                incomplete.update(ep["_id"] for ep in possible)
+            for url, _, possible in candidates[:max_icdb]:
+                for ep in possible:
+                    outcomes[ep["_id"]] = "no_verified_crew"
                 data = retrieve(url)
                 if data is None:
+                    incomplete.update(ep["_id"] for ep in possible)
                     continue
                 match = parse_icdb_match(data.decode("utf-8", errors="replace"), url)
                 if not match:
@@ -452,6 +471,7 @@ def run(db, *, start, end, series=None, sources=None, apply=False,
                     counters["icdb_ambiguous"] += 1
                     continue
                 ep = accepted[0]
+                verified.add(ep["_id"])
                 existing = changes[ep["_id"]].get("broadcast_commentary",
                            ep.get("broadcast_commentary") or [])
                 merged = merge_broadcasts(existing, match["broadcasts"])
@@ -459,6 +479,19 @@ def run(db, *, start, end, series=None, sources=None, apply=False,
                     changes[ep["_id"]]["broadcast_commentary"] = merged
                 counters["icdb_matches"] += 1
             counters["icdb_candidate_pages"] = len(candidates)
+            counters["icdb_deferred_pages"] = max(0, len(candidates) - max_icdb)
+            for eid in incomplete:
+                outcomes[eid] = "incomplete"
+            # A verified result wins even when another candidate was unavailable.
+            # Keep track of accepted fixtures even if their crew was unchanged.
+            for eid in verified:
+                outcomes[eid] = "matched"
+        for eid, status in outcomes.items():
+            counters["icdb_status_" + status] += 1
+            if apply:
+                check = {"status": status, "checked_at": now}
+                if eligible[eid].get("crew_icdb") != check:
+                    changes[eid]["crew_icdb"] = check
 
     for eid, fields in changes.items():
         if not fields:

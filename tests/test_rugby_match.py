@@ -20,6 +20,16 @@ class MatchTests(unittest.TestCase):
         db.episodes.find.return_value.limit.return_value = [event, event]
         self.assertIsNone(load_match(db, "Rugby_Womens_PWR-s2026e301"))
 
+    def test_commentary_check_diagnostics(self):
+        import datetime as dt
+        event = {"crew_icdb": {"status": "source_error",
+                               "checked_at": dt.datetime(2026, 12, 12, 8, 40)}}
+        page = render_match("id", event, {})
+        self.assertIn("ICDb sitemap could not be retrieved or parsed.", page)
+        self.assertIn("2026-12-12 03:40 EST", page)
+        self.assertIn("Commentary not available", page)
+        self.assertIn("ICDb check not recorded.", render_match("id", {}, {}))
+
     def test_missing_and_spoiler_free(self):
         page = render_match("Rugby_Womens_PWR-s2026e301",
                             {"home": "<script>", "away": "B", "score": "SECRET"},

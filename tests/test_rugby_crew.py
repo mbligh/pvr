@@ -111,6 +111,71 @@ class CrewTests(unittest.TestCase):
             b'<lastmod>2026-11-20</lastmod></url></urlset>')[0][1],
                          dt.date(2026, 11, 20))
 
+    def test_icdb_prioritizes_recent_fixture_and_records_outcomes(self):
+        now = dt.datetime(2026, 12, 12, 16, tzinfo=UTC)
+        def episode(number, home, away, scheduled):
+            return {"_id": str(number), "series_id": crew.PWR_SERIES,
+                    "home": home, "away": away, "scheduled": scheduled}
+        older = episode(1, "Bristol Bears", "Saracens", now - dt.timedelta(days=1))
+        target = episode(2, "Exeter Chiefs", "Harlequins", now - dt.timedelta(hours=1))
+        missing = episode(3, "Sale Sharks", "Leicester Tigers", now)
+        db = Database([older, target, missing])
+        old_url = crew.ICDB_MATCH_PREFIX + "1-Bristol-Bears-v-Saracens"
+        target_url = crew.ICDB_MATCH_PREFIX + "2-Exeter-Chiefs-v-Harlequins"
+        sitemap = (f"<urlset><url><loc>{old_url}</loc><lastmod>2026-12-11</lastmod></url>"
+                   f"<url><loc>{target_url}</loc><lastmod>2026-12-12</lastmod></url></urlset>").encode()
+        # Synthetic crew; exercise the older competition label documented on ICDb.
+        page = f"""<title>Exeter Chiefs v Harlequins Commentators -
+        English Premiership Women's Rugby - 12/12/2026 - ICDb</title>
+        <div id="fixture-correction-container" data-fixture-ts="{int(target["scheduled"].timestamp())}"></div>
+        <div class="broadcast-card"><div class="broadcast-title"><h3>Example channel</h3></div>
+        <div class="role-row"><div class="role-col-role">Main Commentator</div>
+        <div class="role-col-name"><a href="/person/1">Example Name</a></div>
+        <div class="role-col-lang">English</div></div></div>
+        <a href="https://rugby.icdb.tv/add?fixture=2">Submit</a>""".encode()
+        seen = []
+        def fetch(url):
+            seen.append(url)
+            return {crew.ICDB_SITEMAP: sitemap, target_url: page}[url]
+        kwargs = dict(start=older["scheduled"].date(), end=now.date(),
+                      sources=("icdb",), max_icdb=1, fetch=fetch, delay=0,
+                      now_fn=lambda: now)
+        with redirect_stdout(io.StringIO()):
+            stats = crew.run(db, **kwargs)
+        self.assertFalse(db.episodes.writes)
+        self.assertEqual(stats["icdb_status_matched"], 1)
+        seen.clear()
+        with redirect_stdout(io.StringIO()):
+            crew.run(db, apply=True, **kwargs)
+        self.assertEqual(seen, [crew.ICDB_SITEMAP, target_url])
+        self.assertEqual(target["crew_icdb"], {"status": "matched", "checked_at": now})
+        self.assertEqual(target["broadcast_commentary"][0]["people"][0]["name"], "Example Name")
+        self.assertEqual(older["crew_icdb"]["status"], "incomplete")
+        self.assertEqual(missing["crew_icdb"]["status"], "no_candidate")
+        self.assertNotIn("broadcast_commentary", missing)
+
+        def blocked(url):
+            raise HTTPError(url, 403, "Forbidden", {}, None)
+        kwargs["fetch"] = blocked
+        prior = target["broadcast_commentary"]
+        with redirect_stdout(io.StringIO()):
+            crew.run(db, apply=True, **kwargs)
+        self.assertEqual(target["crew_icdb"]["status"], "source_error")
+        self.assertEqual(target["broadcast_commentary"], prior)
+        kwargs["fetch"] = lambda url: sitemap if url == crew.ICDB_SITEMAP else b"<html>No crew</html>"
+        with redirect_stdout(io.StringIO()):
+            crew.run(db, apply=True, **kwargs)
+        self.assertEqual(target["crew_icdb"]["status"], "no_verified_crew")
+        self.assertEqual(target["broadcast_commentary"], prior)
+        kwargs["fetch"] = lambda url: sitemap if url == crew.ICDB_SITEMAP else blocked(url)
+        with redirect_stdout(io.StringIO()):
+            crew.run(db, apply=True, **kwargs)
+        self.assertEqual(target["crew_icdb"]["status"], "incomplete")
+        kwargs["fetch"] = lambda url: b"<html>Blocked</html>"
+        with redirect_stdout(io.StringIO()):
+            crew.run(db, apply=True, **kwargs)
+        self.assertEqual(target["crew_icdb"]["status"], "source_error")
+
     def test_dry_run_apply_and_idempotency(self):
         ep = {"_id": "Rugby_Womens_PWR:pwr-295034@mbligh.github.io",
               "series_id": "Rugby_Womens_PWR", "season": 2026,

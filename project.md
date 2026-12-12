@@ -23,7 +23,7 @@
 - RugbyPass WXV Global Series 2026 full-match replay discovery reads dedicated playlist 37547 in addition to featured homepage carousels, using the shared `mbligh/tools/video/rugbypass` CLI. Individual authenticated VOD-detail requests provide actual publication times for unambiguous matching across repeat fixtures; playlist listing alone does not provide dates. The playlist discovery currently covers its first 20 entries. Both repos must be pulled on slagg before applied WXV acquisition.
 Detailed behavior and commands are documented in `DASHBOARD.md`, `RUGBY_IMPORT.md`, `INDEXERS.md`, `ACQUISITION.md`, `MATCHING.md`, and `F1_AUTOMATION.md`.
 
-- `import_rugby_crew` enriches existing rugby episodes from World Rugby, PWR and ICDb, with provenance and broadcast-specific commentary. See `RUGBY_CREW.md`.
+- `import_rugby_crew` enriches existing rugby episodes from World Rugby, PWR and ICDb, with provenance and broadcast-specific commentary. ICDb is independent of RugbyPass replay matching, accepts both known PWR competition labels, prioritizes recent sitemap entries within the fetch budget, and records each eligible match's last check outcome for dashboard diagnostics without clearing existing crew. See `RUGBY_CREW.md`.
 
 World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run) and persists a 429/403/503 cooldown in Atlas when applying; see `RUGBY_CREW.md`.
 

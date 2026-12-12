@@ -1,5 +1,6 @@
 """Read-only, spoiler-free rugby match information."""
 import html
+from datetime import datetime, timezone as dt_timezone
 import re
 from urllib.parse import urlsplit
 
@@ -65,7 +66,7 @@ def load_match(db, identifier):
     rows = list(db.episodes.find(
         {"series_id": series, "season": int(season), "episode": number},
         {"home": 1, "away": 1, "scheduled": 1, "scheduled_date": 1, "venue": 1,
-         "match_officials": 1, "broadcast_commentary": 1}).limit(2))
+         "match_officials": 1, "broadcast_commentary": 1, "crew_icdb": 1}).limit(2))
     if len(rows) != 1:
         return None
     event = rows[0]
@@ -143,6 +144,20 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
                          for p in broadcast.get("people") or [] if p.get("name"))
         if people:
             crew.append(f'<h3>{esc(broadcast.get("channel"))}{source_link(broadcast.get("url"))}</h3><ul>{people}</ul>')
+    check = event.get("crew_icdb") or {}
+    messages = {
+        "source_error": "ICDb sitemap could not be retrieved or parsed.",
+        "no_candidate": "No candidate fixture found in the ICDb sitemap.",
+        "no_verified_crew": "No verified commentary crew found on the candidate ICDb pages.",
+        "incomplete": "ICDb check incomplete (request failed or fetch limit reached).",
+        "matched": "Verified ICDb commentary found.",
+    }
+    message = messages.get(check.get("status"), "ICDb check not recorded.")
+    checked_at = check.get("checked_at")
+    if isinstance(checked_at, datetime):
+        if checked_at.tzinfo is None:
+            checked_at = checked_at.replace(tzinfo=dt_timezone.utc)
+        message += " Last attempt: " + checked_at.astimezone(timezone).strftime("%Y-%m-%d %H:%M %Z") + "."
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)}</title><link rel="stylesheet" href="/style.css"><script src="/dashboard.js" defer></script></head>
@@ -150,5 +165,5 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
 <p class="intro">{esc(subtitle)}</p></header>
 <section><h2>Team lineups</h2>{table}<p>{esc(lineup.get("source"))}{source_link(lineup.get("url"))}</p></section>
 <section><h2>Match officials</h2>{("<ul>" + roles + "</ul>" + source_link(officials.get("url"))) if roles else "<p>Officials not available.</p>"}</section>
-<section><h2>Broadcast commentary</h2>{"".join(crew) or "<p>Commentary not available.</p>"}</section>
+<section><h2>Broadcast commentary</h2>{"".join(crew) or "<p>Commentary not available.</p>"}<p class="intro">{esc(message)}</p></section>
 <p class="intro">External source pages may contain scores.</p></main></body></html>"""

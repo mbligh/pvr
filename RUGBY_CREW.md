@@ -29,8 +29,19 @@ Stored fields:
   language}], source, url}\` entries. Existing entries from other channels
   are preserved, even if absent from a later site fetch.
 
-Only nonempty results update fields; no data is erased if a page is missing
-or blocked. Writes are idempotent when nothing changes. All fetched URLs
+Only nonempty results update crew/official fields; no data is erased if a
+page is missing or blocked. Crew data writes are idempotent when nothing changes.
+Applied ICDb attempts also record `crew_icdb.status` and `checked_at` on
+eligible episodes, even when there are no new names. The match dashboard shows
+the outcome and timestamp: `matched`, `no_candidate`, `no_verified_crew`,
+`incomplete` (failed or deferred candidate fetch), or `source_error`
+(sitemap fetch/parse failed). A negative outcome does not prove the broadcaster
+has not announced a crew. Preview never persists these diagnostics.
+ICDb candidates are considered newest sitemap modification first before applying
+the request budget; both current and historical ICDb PWR competition labels
+are accepted, with unchanged strict team and kickoff matching.
+RugbyPass replay IDs are not required for commentary; PWR is not a supported
+RugbyPass replay series. All fetched URLs
 are allowlisted; HTTP errors are logged as JSONL and do not stop other
 sources. Some ICDb requests may be rate-limited or challenged by Cloudflare.
 Do not run aggressively against the providers.
@@ -74,9 +85,15 @@ By default, it checks the previous 30 days and following 7 days. The
 ICDb match page requests (default 60). JSONL output contains a preview
 or write summary but does not include scores.
 
-Optional slagg cron after deploying the script:
+Optional slagg cron after deploying the script (separate from run_rugby;
+commentary added during or after a match may not appear until the next run):
 
     40 3 * * * cd /home/mbligh/pvr && ./import_rugby_crew --apply >> /home/mbligh/.log/pvr-crew 2>&1
+
+For a targeted commentary-only refresh of a match day without re-requesting
+World Rugby or PWR officials:
+
+    ./import_rugby_crew --apply --series Rugby_Womens_PWR --source icdb --start 2026-12-12 --end 2026-12-12
 
 Tests:
 
