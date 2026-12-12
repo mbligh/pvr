@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """PWR and Women’s Six Nations YouTube indexer using local yt-dlp.
 
-Resolve metadata for channel streams first, then enumerate the curated full-match
-playlist cheaply and resolve only video IDs absent from the stream listing.
+Flat-scan catalogues, then resolve each distinct video only when metadata is needed.
 Use --flat for fast catalogue browsing when dates are not needed.
 """
 import argparse
@@ -19,20 +18,51 @@ WOMENS_6N_TITLE = re.compile(r"\bwomen(?:['’]?s)?\s+(?:six|6)\s+nations\b", re
 ARCHIVE_START = dt.date(2026, 1, 1)
 VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 COMPACT_DATE = re.compile(r"^\d{8}$")
-# A future scheduled livestream can raise an extraction error even with
-# --ignore-errors. Treat only this precise YouTube error as an expected skip.
-UPCOMING_ERROR = re.compile(
-    r"^ERROR: \[youtube\] [A-Za-z0-9_-]{11}: This live event will begin in .+$"
+# Only explicitly video-specific failures may be ignored. A generic "Video
+# unavailable" is ambiguous (including extractor/authentication problems).
+ERROR_LINE = re.compile(r"^ERROR: \[youtube\] ([A-Za-z0-9_-]{11}): (.+)$")
+SKIP_ERRORS = (
+    ("upcoming", re.compile(r"This live event will begin in .+")),
+    ("copyright", re.compile(r"Video unavailable\. It was blocked due to the claimed content by .+")),
+    ("copyright", re.compile(r"Video unavailable\. This video (?:contains content from .+, who has blocked it .+|is no longer available due to a copyright claim .+)")),
+    ("private", re.compile(r"(?:Video unavailable\. )?(?:Private video|This video is private)(?:\. Sign in if you've been granted access to this video)?\.?")),
+    ("deleted", re.compile(r"(?:Video unavailable\. )?(?:This video (?:has been removed by the uploader|has been deleted|is no longer available because the YouTube account associated with this video has been terminated))\.?")),
+    ("geo", re.compile(r"(?:Video unavailable\. )?(?:The uploader has not made this video available in your country|This video is not available in your country)(?:\..*)?")),
 )
+ARCHIVE_CATALOGUE = "womens-sixnations-archive"
+RETRY = dt.timedelta(days=7)
+RELEASE_FIELDS = ("source", "id", "uri", "title", "type", "available",
+                  "published", "duration", "metadata")
 
 
-def expected_upcoming_failures(stderr):
-    """Count known upcoming-stream errors; reject all other extraction errors."""
+def failure_code(stderr):
+    message = stderr.casefold()
+    if "confirm you" in message and "not a bot" in message:
+        return "youtube_bot_detection"
+    if "429" in message or "rate limit" in message or "too many requests" in message:
+        return "youtube_rate_limited"
+    if any(term in message for term in ("timed out", "timeout", "connection", "network", "unable to download webpage", "http error 5")):
+        return "youtube_network"
+    return "youtube_extraction_failed"
+
+
+def skipped_errors(stderr):
     errors = [line.strip() for line in stderr.splitlines()
               if line.strip().startswith("ERROR:")]
-    if not errors or not all(UPCOMING_ERROR.fullmatch(error) for error in errors):
+    if not errors:
         return None
-    return len(errors)
+    skipped = {}
+    for error in errors:
+        match = ERROR_LINE.fullmatch(error)
+        if not match:
+            return None
+        video_id, message = match.groups()
+        reason = next((reason for reason, pattern in SKIP_ERRORS
+                       if pattern.fullmatch(message)), None)
+        if reason is None:
+            return None
+        skipped[video_id] = reason
+    return skipped
 
 
 def date_from_metadata(video):
@@ -102,7 +132,7 @@ def convert_video(video):
 
 
 def discover(url=DEFAULT_URL, *, search=None, limit=100, binary="yt-dlp",
-             flat=False, execute=subprocess.run):
+             flat=False, execute=subprocess.run, skipped=None, pending=None):
     if not url.startswith("https://www.youtube.com/"):
         raise ValueError("Only HTTPS YouTube channel and playlist URLs are supported")
     # yt-dlp --dump-json outputs one JSON object per video. Without --flat-playlist
@@ -114,11 +144,19 @@ def discover(url=DEFAULT_URL, *, search=None, limit=100, binary="yt-dlp",
         command.append("--flat-playlist")
     command.append(url)
     result = execute(command, capture_output=True, text=True, check=False)
-    if result.returncode:
-        skipped = expected_upcoming_failures(result.stderr)
-        if skipped is None:
-            raise RuntimeError(f"yt-dlp exited {result.returncode}: {result.stderr.strip()[:500]}")
-        print(f"YouTube: skipped {skipped} upcoming livestream(s)", file=sys.stderr)
+    # Inspect ERROR lines even when yt-dlp returns zero under --ignore-errors.
+    if result.returncode or any(line.strip().startswith("ERROR:") for line in result.stderr.splitlines()):
+        failures = skipped_errors(result.stderr)
+        if failures is None or result.returncode not in (0, 1):
+            code = failure_code(result.stderr)
+            print("YouTube failure: " + code, file=sys.stderr, flush=True)
+            raise RuntimeError(f"yt-dlp exited {result.returncode}: {code}")
+        if url.startswith("https://www.youtube.com/watch?v=") and set(failures) != {url.split("=")[-1]}:
+            raise RuntimeError("yt-dlp reported a failure for a different video ID")
+        for video_id, reason in failures.items():
+            print(f"YouTube: skipped {video_id} ({reason})", file=sys.stderr)
+            if skipped is not None:
+                skipped[video_id] = reason
     found = {}
     term = search.casefold() if search else ""
     for line in result.stdout.splitlines():
@@ -128,74 +166,148 @@ def discover(url=DEFAULT_URL, *, search=None, limit=100, binary="yt-dlp",
             video = json.loads(line)
         except json.JSONDecodeError as exc:
             raise ValueError("yt-dlp emitted non-JSON output") from exc
+        if (pending is not None and isinstance(video, dict)
+                and video.get("live_status") in ("is_live", "is_upcoming", "post_live")
+                and isinstance(video.get("id"), str) and VIDEO_ID.fullmatch(video["id"])):
+            pending.add(video["id"])
         release = convert_video(video)
         if release and (not term or term in release["title"].casefold()):
             found[release["id"]] = release
     return list(found.values())
 
 
-def discover_pwr(*, search=None, limit=100, binary="yt-dlp", flat=False,
-                 execute=subprocess.run):
-    """Index streams plus the curated full-match playlist without repeat lookups.
+def upload_date(record):
+    try:
+        return dt.datetime.strptime(record["metadata"]["upload_date"], "%Y%m%d").date()
+    except (KeyError, TypeError, ValueError):
+        return None
 
-    The stream index retains its original metadata-rich behavior. A cheap flat
-    playlist scan finds uploads omitted by /streams; only previously unseen IDs
-    receive additional per-video metadata requests. Unfinished streams remain
-    excluded and all records keep the normal youtube:<video-id> identity.
+
+def complete(record):
+    metadata = record.get("metadata") or {}
+    duration = record.get("duration")
+    date, basis = date_from_metadata(metadata)
+    return (record.get("available") is True
+            and metadata.get("live_status") in ("was_live", "not_live")
+            and date is not None and record.get("published") == date
+            and metadata.get("date_basis") == basis
+            and isinstance(duration, (int, float)) and not isinstance(duration, bool)
+            and duration > 0 and isinstance(record.get("title"), str)
+            and bool(record["title"].strip())
+            and record.get("source") == "youtube"
+            and isinstance(record.get("id"), str) and VIDEO_ID.fullmatch(record["id"])
+            and record.get("uri") == "youtube:" + record["id"])
+
+
+def retry_active(record, now):
+    retry = (record.get("youtube_metadata_check") or {}).get("retry_not_before")
+    if not isinstance(retry, dt.datetime):
+        return False
+    if retry.tzinfo is None:
+        retry = retry.replace(tzinfo=dt.timezone.utc)
+    return now < retry
+
+
+def scan_catalogues(*, pwr=True, archive=True, search=None, limit=100,
+                    binary="yt-dlp", flat=False, execute=subprocess.run,
+                    lookup=None, force=False, changes=None, now=None):
+    """Resolve distinct eligible IDs; lookup is a single batch Atlas read.
+
+    Changes are staged for the caller, which persists them only after all
+    provider output has been validated. Standalone browsing makes no writes.
     """
-    found = {item["id"]: item for item in discover(
-        DEFAULT_URL, search=search, limit=limit, binary=binary,
-        flat=flat, execute=execute)}
-    playlist = discover(FULL_MATCH_PLAYLIST, search=search, limit=limit,
-                        binary=binary, flat=True, execute=execute)
-    for item in playlist:
-        if item["id"] in found:
+    now = now or dt.datetime.now(dt.timezone.utc)
+    candidates, archive_ids, pwr_ids, skipped = {}, set(), set(), {}
+    titles = {}
+    pending = set()
+    urls = ([DEFAULT_URL, FULL_MATCH_PLAYLIST] if pwr else []) + ([WOMENS_6N_URL] if archive else [])
+    for url in urls:
+        for row in discover(url, search=search, limit=limit, binary=binary,
+                            flat=True, execute=execute, skipped=skipped, pending=pending):
+            video_id = row["id"]
+            if url == WOMENS_6N_URL:
+                if not WOMENS_6N_TITLE.search(row["title"]):
+                    continue
+                archive_ids.add(video_id)
+            else:
+                pwr_ids.add(video_id)
+            candidates.setdefault(video_id, row)
+            titles[video_id] = row["title"]
+    if flat:
+        return list(candidates.values())
+    existing = lookup(sorted(set(candidates) | set(skipped))) if lookup else {}
+    found = {}
+    cached = set()
+    archive_labels = set()
+    extractions = 0
+    cooldown = 0
+    for video_id in candidates:
+        if video_id in skipped:
             continue
-        if flat:
-            found[item["id"]] = item
-        else:
-            url = "https://www.youtube.com/watch?v=" + item["id"]
-            for detailed in discover(url, search=search, limit=1,
-                                     binary=binary, execute=execute):
-                found[detailed["id"]] = detailed
+        stored = existing.get(video_id, {})
+        if not force and retry_active(stored, now):
+            cooldown += 1
+            continue
+        if not force and complete(stored) and not stored.get("youtube_metadata_check"):
+            details = {field: stored[field] for field in RELEASE_FIELDS if field in stored}
+            if video_id in archive_ids and upload_date(details) is None:
+                details = None
+            elif video_id in archive_ids and upload_date(details) >= ARCHIVE_START and details["metadata"].get("catalogue") != ARCHIVE_CATALOGUE:
+                # The flat archive listing supplies catalogue provenance;
+                # an already verified upload date needs no second extraction.
+                details["metadata"] = dict(details["metadata"], catalogue=ARCHIVE_CATALOGUE)
+                archive_labels.add(video_id)
+            if details is not None:
+                cached.add(video_id)
+                if video_id in pwr_ids or (video_id in archive_ids and upload_date(details) >= ARCHIVE_START):
+                    found[video_id] = details
+                continue
+        extractions += 1
+        for details in discover("https://www.youtube.com/watch?v=" + video_id,
+                                limit=1, binary=binary, execute=execute, skipped=skipped, pending=pending):
+            if details["id"] != video_id:
+                raise ValueError("YouTube metadata returned a different video ID")
+            if video_id in skipped:
+                continue
+            if video_id in archive_ids and upload_date(details) is not None and upload_date(details) >= ARCHIVE_START:
+                details["metadata"]["catalogue"] = ARCHIVE_CATALOGUE
+            if video_id in pwr_ids or details.get("metadata", {}).get("catalogue") == ARCHIVE_CATALOGUE:
+                # Preserve prior provider provenance and verified fields when
+                # the extractor omits them; only completed metadata can
+                # restore availability after a confirmed block.
+                if stored:
+                    details["metadata"] = dict(stored.get("metadata") or {}, **details.get("metadata", {}))
+                    date, basis = date_from_metadata(details["metadata"])
+                    if date:
+                        details["published"] = date
+                        details["metadata"]["date_basis"] = basis
+                if stored.get("youtube_metadata_check") and details.get("available") is not True:
+                    continue
+                found[video_id] = details
+    unavailable = {video_id: {"reason": reason, "checked_at": now,
+                              "retry_not_before": now + RETRY}
+                   for video_id, reason in skipped.items() if reason != "upcoming"}
+    if changes is not None:
+        changes.update(cached=cached, archive_labels=archive_labels, unavailable=unavailable, titles=titles,
+                       checked={video_id for video_id, details in found.items()
+                                if video_id not in cached and details.get("available") is True})
+    print(f"YouTube: {len(cached)} metadata cache hit(s), {extractions} detailed extraction(s), "
+          f"{len(unavailable)} unavailable, {cooldown} cached unavailable, "
+          f"{len(pending | {i for i, r in skipped.items() if r == 'upcoming'})} unfinished stream skip(s)",
+          file=sys.stderr, flush=True)
     return list(found.values())
 
 
-def discover_womens_6n(*, search=None, limit=100, binary="yt-dlp", flat=False,
-                       execute=subprocess.run):
-    """Resolve only likely Six Nations uploads; require a verified upload date."""
-    candidates = discover(WOMENS_6N_URL, search=search, limit=limit,
-                          binary=binary, flat=True, execute=execute)
-    found = []
-    for item in candidates:
-        if not WOMENS_6N_TITLE.search(item["title"]):
-            continue
-        if flat:
-            # Flat browsing is not eligible for archive matching until verified.
-            found.append(item)
-            continue
-        for row in discover("https://www.youtube.com/watch?v=" + item["id"],
-                            search=search, limit=1, binary=binary, execute=execute):
-            metadata = row.get("metadata", {})
-            try:
-                uploaded = dt.datetime.strptime(metadata["upload_date"], "%Y%m%d").date()
-            except (KeyError, TypeError, ValueError):
-                continue
-            if uploaded < ARCHIVE_START:
-                continue
-            row["metadata"] = dict(metadata, catalogue="womens-sixnations-archive")
-            found.append(row)
-    return found
+def discover_pwr(**options):
+    return scan_catalogues(pwr=True, archive=False, **options)
 
 
-def discover_all(*, search=None, limit=100, binary="yt-dlp", flat=False,
-                 execute=subprocess.run):
-    """One provider, two catalogues, one canonical release per video ID."""
-    options = dict(search=search, limit=limit, binary=binary, flat=flat, execute=execute)
-    found = {item["id"]: item for item in discover_pwr(**options)}
-    for item in discover_womens_6n(**options):
-        found[item["id"]] = item
-    return list(found.values())
+def discover_womens_6n(**options):
+    return scan_catalogues(pwr=False, archive=True, **options)
+
+
+def discover_all(**options):
+    return scan_catalogues(**options)
 
 
 def main(argv=None):

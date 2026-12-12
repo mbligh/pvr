@@ -149,6 +149,27 @@ class RugbyRunTests(unittest.TestCase):
         self.assertEqual([cmd[i + 1] for i, arg in enumerate(cmd) if arg == "--source"],
                          ["bbc", "youtube", "rugbypass"])
 
+    def test_youtube_failure_reason_is_saved_in_only_affected_category(self):
+        original = self.execute
+        def fail_pwr(cmd, **kwargs):
+            if (Path(cmd[1]).name == "refresh_releases"
+                    and "--youtube-category" in cmd
+                    and cmd[cmd.index("--youtube-category") + 1] == "pwr"):
+                self.calls.append((cmd, kwargs))
+                return Result(code=1, stderr="YouTube failure: youtube_rate_limited\n"
+                              "private URL must not be persisted\n")
+            return original(cmd, **kwargs)
+        self.execute = fail_pwr
+        self.assertEqual(self.invoke(apply=True, sources=["youtube"]), 1)
+        updates = self.db.indexer_poll_state.update_one.call_args_list
+        self.assertEqual([c.args[0]["_id"] for c in updates],
+                         ["youtube", "youtube:womens-sixnations"])
+        self.assertEqual(updates[0].args[1]["$set"]["failure_reason"],
+                         "youtube_rate_limited")
+        self.assertIn("retry_not_before", updates[0].args[1]["$set"])
+        self.assertEqual(updates[1].args[1]["$set"]["failures"], 0)
+        self.assertNotIn("private URL", str(updates))
+
     def test_malformed_discovery_records_failure_but_valid_empty_is_success(self):
         for body in ("invalid JSON", "[]",
                      '{"mode": "preview", "sources": ["bbc"], "total_releases": 5}'):

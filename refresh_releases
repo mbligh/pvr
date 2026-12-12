@@ -7,6 +7,7 @@ This command NEVER downloads or changes any media files.
 """
 import argparse
 import contextlib
+import datetime as dt
 import importlib.machinery
 import importlib.util
 import io
@@ -65,7 +66,8 @@ def discover_sources(sources, *, youtube_limit=100, bbc_pages=10,
                      rugbypass="~/tools/video/rugbypass",
                      yt_dlp="yt-dlp", bbc_discover=None, yt_discover=None,
                      rp_discover=scan_rugbypass, rugby24_discover=None,
-                     rugby24_cached=None):
+                     rugby24_cached=None, youtube_lookup=None,
+                     youtube_force_metadata=False, youtube_changes=None):
     if not 1 <= youtube_limit <= 5000 or not 1 <= bbc_pages <= 20 or not 1 <= rugbypass_pages <= 50 or not 1 <= rugby24_pages <= 25:
         raise ValueError("Provider paging limits are out of range")
     sources = tuple(sources)
@@ -82,7 +84,11 @@ def discover_sources(sources, *, youtube_limit=100, bbc_pages=10,
         elif source == "youtube":
             scan = {"all": yt.discover_all, "pwr": yt.discover_pwr,
                     "womens-sixnations": yt.discover_womens_6n}[youtube_category]
-            output[source] = (yt_discover or scan)(limit=youtube_limit, binary=yt_dlp)
+            options = {}
+            if youtube_lookup is not None:
+                options.update(lookup=youtube_lookup, changes=youtube_changes,
+                               force=youtube_force_metadata)
+            output[source] = (yt_discover or scan)(limit=youtube_limit, binary=yt_dlp, **options)
         elif source == "rugbypass":
             output[source] = rp_discover(script=rugbypass, pages=rugbypass_pages)
         elif source == "rugby24":
@@ -95,9 +101,39 @@ def discover_sources(sources, *, youtube_limit=100, bbc_pages=10,
     return output
 
 
+
+def persist_youtube_checks(database, changes):
+    """Update only availability/cache bookkeeping; never replace stored provenance."""
+    now = dt.datetime.now(dt.timezone.utc)
+    cached = changes.get("cached", set())
+    if cached:
+        database.releases.update_many(
+            {"_id": {"$in": ["youtube:" + video_id for video_id in sorted(cached)]}},
+            {"$set": {"last_seen": now}})
+    archive_labels = changes.get("archive_labels", set())
+    if archive_labels:
+        database.releases.update_many(
+            {"_id": {"$in": ["youtube:" + video_id for video_id in sorted(archive_labels)]}},
+            {"$set": {"metadata.catalogue": "womens-sixnations-archive"}})
+    checked = changes.get("checked", set())
+    if checked:
+        database.releases.update_many(
+            {"_id": {"$in": ["youtube:" + video_id for video_id in sorted(checked)]}},
+            {"$unset": {"youtube_metadata_check": ""}})
+    for video_id, status in changes.get("unavailable", {}).items():
+        uri = "youtube:" + video_id
+        database.releases.update_one(
+            {"_id": uri},
+            {"$set": {"available": False, "youtube_metadata_check": status},
+             "$setOnInsert": {"source": "youtube", "id": video_id, "uri": uri,
+                              "type": "video", "first_seen": now,
+                              "title": changes.get("titles", {}).get(video_id, "Unavailable YouTube video")}},
+            upsert=True)
+
 def _run_unlocked(database, *, apply=False, sources=SOURCES, youtube_limit=100,
         bbc_pages=10, rugbypass_pages=5, rugby24_pages=2,
         rugby24_category=None, youtube_category="all",
+        youtube_force_metadata=False,
         rugbypass="~/tools/video/rugbypass", yt_dlp="yt-dlp",
         discover=discover_sources, output=sys.stdout):
     sources = tuple(dict.fromkeys(sources))
@@ -117,12 +153,24 @@ def _run_unlocked(database, *, apply=False, sources=SOURCES, youtube_limit=100,
                  "availability_check": 1})
             if isinstance(row.get("_id"), str)
         }
+    youtube_changes = {}
+    def youtube_lookup(ids):
+        return {row["id"]: row for row in database.releases.find(
+            {"_id": {"$in": ["youtube:" + video_id for video_id in ids]},
+             "source": "youtube"},
+            {"source": 1, "id": 1, "uri": 1, "title": 1, "type": 1,
+             "available": 1, "published": 1, "duration": 1, "metadata": 1,
+             "youtube_metadata_check": 1})}
+
     results = discover(sources, youtube_limit=youtube_limit, bbc_pages=bbc_pages,
                        rugbypass_pages=rugbypass_pages,
                        rugby24_pages=rugby24_pages,
                        rugby24_category=rugby24_category,
                        youtube_category=youtube_category,
                        rugby24_cached=rugby24_cached,
+                       youtube_lookup=youtube_lookup if "youtube" in sources else None,
+                       youtube_force_metadata=youtube_force_metadata,
+                       youtube_changes=youtube_changes,
                        rugbypass=rugbypass, yt_dlp=yt_dlp)
     indexer = load_file("pvr_refresh_index_releases", "index_releases")
     matcher = load_file("pvr_refresh_match_releases", "match_releases")
@@ -140,7 +188,13 @@ def _run_unlocked(database, *, apply=False, sources=SOURCES, youtube_limit=100,
         counts[source] = len(parsed)
     if apply:
         for source in sources:
-            indexer.upsert_releases(database, validated[source])
+            if source == "youtube":
+                cached = {"youtube:" + video_id for video_id in youtube_changes.get("cached", ())}
+                indexer.upsert_releases(database, {uri: row for uri, row in validated[source].items()
+                                                 if uri not in cached})
+                persist_youtube_checks(database, youtube_changes)
+            else:
+                indexer.upsert_releases(database, validated[source])
         matched = (matcher.run(database, apply=True,
                                source=sources[0] if len(sources) == 1 else None,
                                youtube_category=youtube_category,
@@ -186,6 +240,10 @@ def _run_unlocked(database, *, apply=False, sources=SOURCES, youtube_limit=100,
         categories = tuple(RUGBY24_CATEGORY_SERIES) if rugby24_category == "all" else (rugby24_category,)
         for category in categories:
             polling.record_success(database, "rugby24:" + category)
+    if apply and "youtube" in sources:
+        keys = YOUTUBE_CATEGORY_KEYS.values() if youtube_category == "all" else (YOUTUBE_CATEGORY_KEYS[youtube_category],)
+        for key in keys:
+            polling.record_success(database, key)
     outcome = {"mode": "apply" if apply else "preview",
                "sources": list(sources), "releases": counts,
                "total_releases": sum(counts.values()),
@@ -201,6 +259,7 @@ def _run_unlocked(database, *, apply=False, sources=SOURCES, youtube_limit=100,
 def run(database, *, apply=False, sources=SOURCES, youtube_limit=100,
         bbc_pages=10, rugbypass_pages=5, rugby24_pages=2,
         rugby24_category=None, youtube_category="all",
+        youtube_force_metadata=False,
         rugbypass="~/tools/video/rugbypass", yt_dlp="yt-dlp",
         discover=discover_sources, output=sys.stdout, lock_root=None):
     """Hold each provider's indexer lock through discovery and Atlas matching.
@@ -227,7 +286,7 @@ def run(database, *, apply=False, sources=SOURCES, youtube_limit=100,
             youtube_limit=youtube_limit, bbc_pages=bbc_pages,
             rugbypass_pages=rugbypass_pages, rugby24_pages=rugby24_pages,
             rugby24_category=rugby24_category, youtube_category=youtube_category,
-            rugbypass=rugbypass,
+            youtube_force_metadata=youtube_force_metadata, rugbypass=rugbypass,
             yt_dlp=yt_dlp, discover=discover, output=output)
 
 
@@ -237,6 +296,8 @@ def main(argv=None):
                         help="Provider to refresh (repeatable; default all providers)")
     parser.add_argument("--youtube-limit", type=int, default=100)
     parser.add_argument("--youtube-category", choices=("all", *YOUTUBE_CATEGORY_KEYS), default="all")
+    parser.add_argument("--youtube-force-metadata", action="store_true",
+                        help="Re-extract known YouTube videos, including cached unavailable IDs")
     parser.add_argument("--bbc-pages", type=int, default=10)
     parser.add_argument("--rugbypass-pages", type=int, default=5)
     parser.add_argument("--rugby24-pages", type=int, default=2)
@@ -270,7 +331,7 @@ def main(argv=None):
                 rugbypass_pages=args.rugbypass_pages,
                 rugby24_pages=args.rugby24_pages,
                 rugby24_category=args.rugby24_category, youtube_category=args.youtube_category,
-                rugbypass=args.rugbypass,
+                youtube_force_metadata=args.youtube_force_metadata, rugbypass=args.rugbypass,
                 yt_dlp=args.yt_dlp, apply=args.apply, lock_root=args.lock_root)
     except LockBusy as exc:
         print(f"PVR source refresh busy: {exc}", file=sys.stderr)

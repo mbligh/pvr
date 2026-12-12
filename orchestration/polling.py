@@ -254,6 +254,19 @@ def record_success(database, source, *, now=None):
         upsert=True)
 
 
+
+YOUTUBE_FAILURE_REASONS = frozenset(("youtube_bot_detection", "youtube_rate_limited",
+                                    "youtube_network", "youtube_extraction_failed"))
+
+
+def youtube_failure_reason(stderr):
+    """Accept only our fixed diagnostic codes, never raw extractor output."""
+    for line in reversed(stderr.splitlines()):
+        prefix = "YouTube failure: "
+        if line.startswith(prefix) and line[len(prefix):] in YOUTUBE_FAILURE_REASONS:
+            return line[len(prefix):]
+    return "youtube_extraction_failed"
+
 def record_failure(database, source, *, now=None, reason=None):
     now = aware(now) or dt.datetime.now(UTC)
     prior = database.indexer_poll_state.find_one({"_id": source}) or {}

@@ -181,3 +181,24 @@ and provider/download retry cooldowns are unchanged.
 Older F1 recordings beyond the five-day acquisition window
 still need manual ./acquire_f1 --backfill operation. Every source continues
 daily fallback polling, even if no sessions are in the acquisition window.
+
+
+### Incremental YouTube refresh and failure diagnostics
+
+The PWR (`youtube`) and Women's Six Nations (`youtube:womens-sixnations`)
+poll schedules and locks remain independent. Both use flat listing scans,
+a batched Atlas metadata cache lookup and per-video seven-day unavailable
+cache in `releases.youtube_metadata_check`. Upcoming streams are not cached
+as unavailable. A normal scheduled refresh never bypasses the per-video
+cache, even with the runner's `--force-discovery`. Explicit manual
+`./refresh_releases --source youtube --youtube-category pwr --youtube-force-metadata --apply`
+rechecks detailed metadata including blocked IDs currently listed.
+
+Scheduled runner failures persist an allowlisted `failure_reason` in
+`indexer_poll_state`: `youtube_bot_detection`, `youtube_rate_limited`,
+`youtube_network`, or `youtube_extraction_failed` (unknown, malformed
+results or other failures). Raw extractor messages and credentials are not
+stored. Systemic failures retain the normal bounded backoff; known
+per-video skips are not polling failures. A successful applied manual
+YouTube refresh clears the backoff only for its selected catalogue(s).
+Preview never changes releases, cache state or polling state.

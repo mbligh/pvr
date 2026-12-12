@@ -30,42 +30,55 @@ The default brand is PWR (`m001mnb5`); configure other brands with
 `--brand`.
 
 YouTube delegates channel/playlist enumeration to an installed `yt-dlp`.
-By default the indexer combines the PWR Official **/streams** tab and the
+The PWR indexer flat-scans the official **/streams** tab and
 [curated full-match playlist](https://www.youtube.com/playlist?list=PL6NsZFkjlRqEZH4Pi5o9RoHfIfwzeo04l),
-not the noisy `/videos` tab. It retrieves full **per-video metadata without
-downloading media** for streams, then checks the full-match playlist in flat
-mode and only fetches individual metadata for video IDs not already seen.
-Both sources share the same `youtube:<id>` URI; duplicates are indexed once.
-This recovers uploaded full-match replays that do not appear under `/streams`.
-Use `--url <YouTube URL>` to scan one source explicitly instead of the default
-combined scan; use `--flat` to enumerate both sources without per-video lookups.
-The original livestream `release_timestamp` (or `release_date`) takes
-priority over the upload `timestamp` (or `upload_date`). The selected date
-appears in `published`, and `metadata.date_basis` states which field provided
-it; original date fields are also retained in `metadata`. Dates are evidence
-for matching fixtures, not definitive match identifiers.
+not the noisy `/videos` tab. The Women's Six Nations archive is also flat-scanned
+when selected. IDs are deduplicated before any individual metadata request.
+`refresh_releases` performs one batch lookup of the listed IDs in Atlas.
+Known completed videos with verified dates, duration and availability reuse
+their stored metadata; only new or incomplete records need detailed extraction.
+Cached hits update only last_seen (and, when newly observed, archive membership);
+existing episode associations, download history and files are never replaced.
 
-To quickly enumerate titles/IDs without per-video requests, use:
+`--url <YouTube URL>` on the standalone indexer scans one source explicitly.
+`--flat` lists titles/IDs without fetching detailed metadata; the standalone
+indexer does not use or write Atlas. Full catalogue metadata is retrieved by
+`refresh_releases` without downloading media. Original livestream
+`release_timestamp` (or `release_date`) takes priority over later upload
+`timestamp` (or `upload_date`). The selected date appears in `published`;
+`metadata.date_basis` identifies the evidence.
 
-    python3 indexers/youtube --flat --search "Lightning"
+Known upcoming, live or processing streams are skipped and checked again
+on subsequent scans. Precisely identified per-video copyright, private,
+deleted and geographic restrictions are nonfatal; the affected video ID and
+reason are logged. Applied refreshes set `available: false` and record
+`youtube_metadata_check` (reason, checked_at, retry_not_before) on the
+existing release or a minimal unavailable release for a new ID. Detailed
+metadata requests for such IDs are suppressed for seven days, then retried
+if still listed. A successful completed extraction restores availability and
+clears that cache marker. The existing link and metadata are preserved when
+a previously indexed video becomes unavailable.
 
-Entries explicitly marked live, upcoming or still being processed are
-excluded. During full metadata extraction, scheduled upcoming YouTube
-livestreams can make `yt-dlp` exit nonzero even with `--ignore-errors`.
-The indexer skips **only** known `This live event will begin in ...` errors
-while retaining successfully extracted recordings. Other errors remain fatal
-so a broken source does not silently result in an incomplete import.
-A flat-playlist entry with missing status is included but is
-*not asserted to be playable*. After refreshing the PVR checkout, you can
-backfill release dates without changing other release state:
+Ambiguous errors (including bare "Video unavailable"), bot detection, rate
+limits, network/HTTP failures and unknown extractor failures remain fatal.
+No partial catalogue/cache changes are applied when discovery fails.
+The stderr summary reports metadata cache hits, detailed requests, confirmed
+and cached unavailable IDs, and unfinished-stream skips.
 
-    set -o pipefail
-    python3 indexers/youtube | python3 index_releases
+Examples (preview by default; add `--apply` to write Atlas):
 
-This resolves metadata for every item in the configured list (up to 100 by
-default), so it can be substantially slower and place more requests on
-YouTube. If individual videos are unavailable, some dates may remain absent;
-do not guess a fixture assignment from team names alone.
+```sh
+./refresh_releases --source youtube --youtube-category pwr
+./refresh_releases --source youtube --youtube-category pwr --apply
+./refresh_releases --source youtube --youtube-category pwr --youtube-force-metadata --apply
+```
+
+The last command explicitly bypasses completed-metadata reuse and the
+seven-day per-video cache for the selected catalogue. Use only when refreshing
+metadata or rechecking availability is necessary, since normal scans are
+intentionally incremental. Ordinary discovery does not revalidate every
+previously completed video, so a later block may only be detected on a
+forced refresh or when metadata is otherwise refreshed.
 
 RugbyPass is its own indexer, not a second wrapper. Update your existing tools
 checkout to the revision adding `--jsonl`, then use:
@@ -311,4 +324,4 @@ oversized pages and missing playable embeds.
 
 ### Women's Six Nations YouTube archive
 
-The default YouTube refresh also scans `https://www.youtube.com/@TheWomensRugbyArchive/videos` (the same per-catalogue `--youtube-limit`). Only dated uploads from 2026-01-01 onward are indexed as archive candidates. Matching requires a completed video of at least 60 minutes, an explicit Women's Six Nations competition year of 2026 or later, and a unique home/away fixture in that exact season. Upload dates are never treated as match dates. PWR and the archive have independent polling states and indexer locks (`youtube` and `youtube:womens-sixnations`), sharing the provider's download lock and release identities. `refresh_releases --source youtube --youtube-category womens-sixnations` scans only the archive; `pwr` selects PWR; default `all` scans both. `--flat` is browsing only for archive releases. Run `./run_rugby --series Rugby_Womens_6N --source youtube --force-discovery --apply` to discover and acquire using the existing worker.
+The default YouTube refresh also flat-scans `https://www.youtube.com/@TheWomensRugbyArchive/videos` (the same per-catalogue `--youtube-limit`). Only dated uploads from 2026-01-01 onward are indexed as archive candidates. Matching requires a completed video of at least 60 minutes, an explicit Women's Six Nations competition year of 2026 or later, and a unique home/away fixture in that exact season. Upload dates are never treated as match dates. PWR and the archive have independent polling states and indexer locks (`youtube` and `youtube:womens-sixnations`), sharing the provider's download lock and release identities. `refresh_releases --source youtube --youtube-category womens-sixnations` scans only the archive; `pwr` selects PWR; default `all` scans both. `--flat` is browsing only for archive releases. Run `./run_rugby --series Rugby_Womens_6N --source youtube --force-discovery --apply` to discover and acquire using the existing worker.

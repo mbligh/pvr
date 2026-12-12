@@ -251,7 +251,9 @@ def run(*, apply=False, skip_discovery=False, force_discovery=False, series=None
                         )
                         polling.record_failure(
                             db, state_key, now=now,
-                            reason="cloudflare_challenge" if challenged else None)
+                            reason=("cloudflare_challenge" if challenged else
+                                    polling.youtube_failure_reason(result.stderr if result else "")
+                                    if source == "youtube" else None))
                         discovery_failures.append(state_key)
                         print(json.dumps({"type": "indexer_failed",
                                           "source": state_key,

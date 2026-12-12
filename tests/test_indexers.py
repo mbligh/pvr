@@ -87,17 +87,19 @@ class YouTubeIndexTests(unittest.TestCase):
         pending = {"id": "aaaaaaaaaaa", "title": "Upcoming match",
                    "live_status": "is_upcoming"}
         urls = []
-        flat_mode = [False]
 
         def fake(command, **kwargs):
             url = command[-1]
             urls.append(url)
             if url == youtube.DEFAULT_URL:
-                self.assertEqual("--flat-playlist" in command, flat_mode[0])
+                self.assertIn("--flat-playlist", command)
                 rows = [streamed]
             elif url == youtube.FULL_MATCH_PLAYLIST:
                 self.assertIn("--flat-playlist", command)
                 rows = [streamed, replay, pending]
+            elif url.endswith(streamed["id"]):
+                self.assertNotIn("--flat-playlist", command)
+                rows = [streamed]
             elif url == "https://www.youtube.com/watch?v=OWCDRBoSqmY":
                 self.assertNotIn("--flat-playlist", command)
                 rows = [replay]
@@ -114,10 +116,10 @@ class YouTubeIndexTests(unittest.TestCase):
         self.assertEqual(rows[1]["duration"], 6190)
         self.assertEqual(urls, [
             youtube.DEFAULT_URL, youtube.FULL_MATCH_PLAYLIST,
+            "https://www.youtube.com/watch?v=bdxiq73pR-I",
             "https://www.youtube.com/watch?v=OWCDRBoSqmY"])
 
         urls.clear()
-        flat_mode[0] = True
         flat = youtube.discover_pwr(flat=True, execute=fake)
         self.assertEqual([r["id"] for r in flat],
                          ["bdxiq73pR-I", "OWCDRBoSqmY"])

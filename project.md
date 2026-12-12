@@ -136,3 +136,16 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
   Preview is default and performs network checks.
 
 - Dashboard player edit forms use same-origin referrer policy (no external referrer), accept legacy null Origin only with same-origin Fetch Metadata and a valid editor token, and return a specific cross-origin rejection message.
+
+
+- YouTube PWR streams/playlist and Women's Six Nations archive discovery now
+  flat-scan and deduplicate video IDs before a batch Atlas release lookup.
+  Completed, dated, duration-verified metadata is reused without per-video
+  requests, and cache hits only update discovery bookkeeping. Explicit
+  `refresh_releases --youtube-force-metadata` rechecks listed IDs. Precisely
+  classified copyright/private/deleted/geographic restrictions do not block
+  the rest of a scan; applied refreshes persist unavailable status and a
+  seven-day retry marker in releases without changing existing episode links
+  or recordings. Unfinished livestreams are reconsidered normally. Unknown
+  and systemic failures remain fatal, with bounded reason codes in independent
+  indexer poll states and existing backoff. See INDEXERS.md and POLLING.md.
