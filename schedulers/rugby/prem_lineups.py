@@ -11,6 +11,7 @@ import urllib.request
 
 from schedulers.rugby.prem import PUBLIC_HEADERS
 from schedulers.rugby.prem_identity import normalize_team
+from . import lineup_schedule
 
 SERIES = "Rugby_Mens_Prem"
 SOURCE = "premrugby.com"
@@ -128,20 +129,16 @@ def normalize(data, episode, now=None):
         "checked_at": now,
     }
     if status != "complete":
-        kickoff = utc(episode.get("scheduled"))
-        if kickoff and now < kickoff + dt.timedelta(days=2):
-            interval = dt.timedelta(hours=3)
-        elif kickoff and now < kickoff + dt.timedelta(days=14):
-            interval = dt.timedelta(days=1)
-        else:
-            interval = dt.timedelta(days=30)
-        record["next_check_at"] = now + interval
+        record["next_check_at"] = lineup_schedule.next_incomplete_check(episode, now)
     return record
 
 
-def candidates(db, *, season=None, fixture=None, force=False, limit=50, now=None):
+def candidates(db, *, season=None, fixture=None, force=False, limit=50, now=None,
+               kickoff_only=False):
     now = utc(now or dt.datetime.now(UTC))
     query = {"series_id": SERIES}
+    if kickoff_only:
+        query["scheduled"] = {"$gt": now - lineup_schedule.THREE_HOURS, "$lte": now}
     if season is not None:
         query["season"] = season
     if fixture is not None:
@@ -153,7 +150,7 @@ def candidates(db, *, season=None, fixture=None, force=False, limit=50, now=None
     }))
     existing = {row["_id"]: row for row in db.prem_lineups.find(
         {"_id": {"$in": [ep["_id"] for ep in episodes]}},
-        {"_id": 1, "status": 1, "next_check_at": 1},
+        {"_id": 1, "status": 1, "next_check_at": 1, "checked_at": 1},
     )}
     selected = []
     for ep in episodes:
@@ -167,10 +164,7 @@ def candidates(db, *, season=None, fixture=None, force=False, limit=50, now=None
             if not scheduled and day and dt.date.fromisoformat(day) > (
                     now + dt.timedelta(days=3)).date():
                 continue
-            if prior.get("status") == "complete":
-                continue
-            next_check = utc(prior.get("next_check_at"))
-            if next_check and next_check > now:
+            if not lineup_schedule.is_due(ep, prior, now):
                 continue
         selected.append(ep)
     selected.sort(key=lambda ep: (
@@ -187,8 +181,8 @@ def upsert(db, record):
         old_count = len(prior.get("home", [])) + len(prior.get("away", []))
         new_count = len(record["home"]) + len(record["away"])
         if prior.get("status") == "complete" and record["status"] != "complete":
-            return False
-        if old_count > new_count:
+            return lineup_schedule.preserve_complete(db.prem_lineups, record)
+        if old_count > new_count and record["status"] != "complete":
             record["home"], record["away"] = prior["home"], prior["away"]
             record["status"] = prior["status"]
     changes = {key: value for key, value in record.items() if key != "_id"}

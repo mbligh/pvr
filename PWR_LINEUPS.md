@@ -30,7 +30,8 @@ Records are stored in the separate Atlas `pvr.pwr_lineups` collection with
 `captain`. Complete means at least 22 players per side with starters 1–15;
 historic seven-substitute squads are valid. Empty or partial data remains
 eligible for retry (every three hours near match, daily soon after, and
-monthly for older gaps); complete sheets stop polling unless forced.
+monthly for older gaps); complete sheets follow the kickoff, +24 hour and
++7 day refresh schedule in [RUGBY_LINEUPS.md](RUGBY_LINEUPS.md).
 Reruns do not discard previously collected complete sheets.
 
 The provider sometimes supplies extra rows with `shirtNumber: 0` alongside
@@ -50,8 +51,4 @@ queried more than three days ahead unless `--force` is supplied.
 No scores, result fields or match statuses are copied. This importer never
 changes canonical `episodes`, calendar snapshots, or NFO sidecars.
 It reads `MONGODB_URI` or `~/.mongodb/pvr`, as the other PVR CLIs do.
-Use a one-shot cron entry as desired:
-
-```cron
-23 */3 * * * cd "$HOME/pvr" && ./import_rugby_lineups --apply --limit 50 >> "$HOME/pvr-lineups.log" 2>&1
-```
+See the unified [cron setup](RUGBY_LINEUPS.md#optional-cron) for normal and kickoff-aligned runs.

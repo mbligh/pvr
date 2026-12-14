@@ -279,7 +279,9 @@ class WorldRugbyLineupTests(unittest.TestCase):
         for team in data["teams"]:
             team["teamList"]["list"] = []
         self.assertFalse(mod.upsert(db, mod.normalize(data, EP, NOW)))
-        db.world_rugby_lineups.update_one.assert_not_called()
+        db.world_rugby_lineups.update_one.assert_called_once()
+        update = db.world_rugby_lineups.update_one.call_args.args[1]
+        self.assertEqual(set(update["$set"]), {"next_check_at"})
 
 
 if __name__ == "__main__":

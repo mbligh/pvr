@@ -7,7 +7,8 @@ from pathlib import Path
 import sys
 import uuid
 
-from schedulers.rugby import prem_lineups, pwr_lineups, world_rugby_lineups, lineup_traffic
+from schedulers.rugby import (prem_lineups, pwr_lineups, world_rugby_lineups,
+                              lineup_traffic, lineup_schedule)
 
 UTC = dt.timezone.utc
 PROVIDERS = {
@@ -65,7 +66,7 @@ def date_sort(episode):
 
 def select_candidates(database, *, provider="all", series=None,
                       fixture=None, season=None, force=False, limit=50,
-                      now=None, provider_limits=None):
+                      now=None, provider_limits=None, kickoff_only=False):
     """Plan across providers; apply provider budgets before the global cap."""
     now = now or dt.datetime.now(UTC)
     chosen = []
@@ -74,10 +75,14 @@ def select_candidates(database, *, provider="all", series=None,
         requested = parsed_fixture(name, fixture)
         kwargs = dict(season=season, fixture=requested, force=force,
                       limit=0, now=now)
+        if kickoff_only:
+            kwargs["kickoff_only"] = True
         if name == "world":
             kwargs["series"] = series
         for episode in adapter.candidates(database, **kwargs):
             if series is not None and episode.get("series_id") != series:
+                continue
+            if kickoff_only and not lineup_schedule.near_kickoff(episode, now):
                 continue
             chosen.append({
                 "provider": name,
@@ -86,7 +91,8 @@ def select_candidates(database, *, provider="all", series=None,
                 "fixture_id": adapter.fixture_id(episode),
             })
     chosen.sort(
-        key=lambda row: (date_sort(row["episode"]), row["episode"]["_id"]),
+        key=lambda row: (lineup_schedule.near_kickoff(row["episode"], now),
+                         date_sort(row["episode"]), row["episode"]["_id"]),
         reverse=True)
     if provider_limits is None:
         return chosen[:limit] if limit else chosen
@@ -112,6 +118,8 @@ def main(argv=None):
                         help="Save into MongoDB (default: preview only)")
     parser.add_argument("--force", action="store_true",
                         help="Recheck complete/cooling-down and historical fixtures")
+    parser.add_argument("--kickoff-only", action="store_true",
+                        help="Only due fixtures within three hours after a known kickoff")
     parser.add_argument("--provider", choices=("all", *PROVIDERS), default="all",
                         help="Source API, default all three")
     parser.add_argument("--series", choices=sorted(SERIES_PROVIDER),
@@ -163,7 +171,8 @@ def main(argv=None):
         selected = select_candidates(
             database, provider=args.provider, series=args.series,
             fixture=args.fixture, season=args.season, force=args.force,
-            limit=args.limit, now=now, provider_limits=limits)
+            limit=args.limit, now=now, provider_limits=limits,
+            kickoff_only=args.kickoff_only)
         return lineup_traffic.process(
             database, selected, apply=args.apply,
             delays={"world": args.world_delay, "pwr": args.provider_delay,

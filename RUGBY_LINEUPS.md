@@ -20,7 +20,8 @@ Examples:
 
 Options: `--provider {all,pwr,prem,world}` (default all), `--series`,
 `--fixture`, `--season`, `--limit` (global; 0 disables only the global cap), `--max-world`,
-`--max-provider`, `--world-delay`, `--provider-delay`, `--force`
+`--max-provider`, `--world-delay`, `--provider-delay`, `--kickoff-only` (only
+due fixtures within three hours after kickoff), `--force`
 (revisit completed or deliberately skipped matches), `--database`, and
 `--apply`. A fixture ID requires a provider or a series to disambiguate
 PWR and PREM numeric IDs. `--series` automatically chooses its provider.
@@ -78,9 +79,20 @@ For World Rugby, `player.id` remains a string as supplied by RIMS.
 
 Status `complete` requires both sides to have at least 22 named numbered
 players and positions 1–15. `partial` and `unavailable` data is retried
-with age-based backoff; complete team sheets stop polling unless forced.
+with age-based backoff. Complete team sheets are refreshed every three hours
+before kickoff (with the next check capped at kickoff), at kickoff, 24 hours
+after kickoff, and seven days after kickoff. After a successful complete check
+at or after the seven-day milestone, routine polling stops. The current fixture
+time and last successful check determine which milestone is due, so a delayed
+run catches up without replaying all missed checks. PWR/PREM date-only fixtures use noon
+UTC as an approximation for ordinary polling, not the kickoff-only job.
 A run does not replace a previously complete team sheet with an incomplete
-one. Future fixtures more than three days away are skipped by default.
+one; it retains the last good data and defers the next attempt using the normal
+incomplete retry interval. A valid complete 22-player sheet may replace a
+23-player announcement. Existing complete sheets with timestamps follow the
+same schedule; legacy sheets without timestamps are only automatically refreshed
+for upcoming/recent fixtures, not the entire historical catalogue. Future
+fixtures more than three days away are skipped by default.
 PWR additionally skips fixtures dated before **July 1, 2023**, except for
 explicit `--fixture` or `--force` requests.
 
@@ -97,9 +109,11 @@ Unlike fixture calendars, the team-sheet importer fetches **one HTTP response
 per selected match**. This command is safe to run from cron every few hours,
 but large historical backfills should not burst requests.
 
-- Normal selection skips completed team sheets and fixtures more than three
-  days in the future. Partial/unavailable sheets use age-based retries:
-  every 3 hours near kickoff, daily for the following two weeks, then every
+- Normal selection skips finalized team sheets and fixtures more than three
+  days in the future. Due fixtures within three hours after kickoff get priority
+  over future and older fixtures. Partial/unavailable sheets use age-based retries:
+  every 3 hours near kickoff (aligned to kickoff if currently before it),
+  daily until two weeks after kickoff, then every
   30 days. The automatic PWR history cutoff is July 2023.
 - By default, each invocation fetches **at most 8 World Rugby match summaries**,
   **12 PWR lineups**, and **12 PREM lineups**, in addition to the global
@@ -134,11 +148,17 @@ For a more cautious backfill:
 
 ## Optional cron
 
-One scheduled command can update all three providers (run as the same
-user that owns `~/.mongodb/pvr`):
+Keep the normal three-hour job and add a five-minute kickoff-only job
+(run as the same user that owns `~/.mongodb/pvr`). Both commands use the
+same non-blocking lock so they cannot overlap. Replace any older lineup cron
+entries rather than duplicating them:
 
 ```cron
-23 */3 * * * cd /home/mbligh/pvr && ./import_rugby_lineups --apply --limit 50 >> /home/mbligh/.log/pvr-lineups 2>&1
+23 */3 * * * cd /home/mbligh/pvr && flock -n /home/mbligh/.log/pvr-lineups.lock ./import_rugby_lineups --apply --limit 50 >> /home/mbligh/.log/pvr-lineups 2>&1
+*/5 * * * * cd /home/mbligh/pvr && flock -n /home/mbligh/.log/pvr-lineups.lock ./import_rugby_lineups --kickoff-only --apply >> /home/mbligh/.log/pvr-lineups 2>&1
 ```
 
+The kickoff-only job queries only fixtures whose known kickoff is within the
+last three hours, and only requests due sheets. It normally checks within five
+minutes after kickoff, subject to provider limits, cooldowns and lock contention.
 This is documentation only; no remote crontab is edited automatically.

@@ -5,6 +5,7 @@ import re
 import urllib.request
 
 from .pwr_http import pwr_headers
+from . import lineup_schedule
 
 SERIES = "Rugby_Womens_PWR"
 FIXTURE_ID = re.compile(r"^Rugby_Womens_PWR:pwr-(\d+)@mbligh\.github\.io$")
@@ -96,24 +97,16 @@ def normalize(data, episode, now=None):
               "additional_players": additional_players,
               "status": status, "source": "thepwr.com", "checked_at": now}
     if status != "complete":
-        kickoff = utc(episode.get("scheduled"))
-        if kickoff is None and episode.get("scheduled_date"):
-            kickoff = dt.datetime.combine(
-                dt.date.fromisoformat(episode["scheduled_date"]),
-                dt.time(hour=12), tzinfo=UTC)
-        if kickoff and now < kickoff + dt.timedelta(days=2):
-            interval = dt.timedelta(hours=3)
-        elif kickoff and now < kickoff + dt.timedelta(days=14):
-            interval = dt.timedelta(days=1)
-        else:
-            interval = dt.timedelta(days=30)
-        record["next_check_at"] = now + interval
+        record["next_check_at"] = lineup_schedule.next_incomplete_check(episode, now)
     return record
 
 
-def candidates(db, season=None, fixture=None, force=False, limit=50, now=None):
+def candidates(db, season=None, fixture=None, force=False, limit=50, now=None,
+               kickoff_only=False):
     now = utc(now or dt.datetime.now(UTC))
     query = {"series_id": SERIES}
+    if kickoff_only:
+        query["scheduled"] = {"$gt": now - lineup_schedule.THREE_HOURS, "$lte": now}
     if season is not None:
         query["season"] = season
     if fixture is not None:
@@ -123,7 +116,7 @@ def candidates(db, season=None, fixture=None, force=False, limit=50, now=None):
         "scheduled": 1, "scheduled_date": 1}))
     existing = {doc["_id"]: doc for doc in db.pwr_lineups.find(
         {"_id": {"$in": [ep["_id"] for ep in episodes]}},
-        {"_id": 1, "status": 1, "next_check_at": 1})}
+        {"_id": 1, "status": 1, "next_check_at": 1, "checked_at": 1})}
     chosen = []
     for episode in episodes:
         fixture_id(episode)
@@ -146,10 +139,7 @@ def candidates(db, season=None, fixture=None, force=False, limit=50, now=None):
             if not scheduled and day and dt.date.fromisoformat(day) > (
                     now + dt.timedelta(days=3)).date():
                 continue
-            if old.get("status") == "complete":
-                continue
-            due = utc(old.get("next_check_at"))
-            if due and due > now:
+            if not lineup_schedule.is_due(episode, old, now):
                 continue
         chosen.append(episode)
     chosen.sort(key=lambda ep: utc(ep.get("scheduled")) or dt.datetime.min.replace(tzinfo=UTC),
@@ -163,8 +153,8 @@ def upsert(db, record):
         old_total = len(old.get("home", [])) + len(old.get("away", []))
         new_total = len(record["home"]) + len(record["away"])
         if old.get("status") == "complete" and record["status"] != "complete":
-            return False
-        if old_total > new_total:
+            return lineup_schedule.preserve_complete(db.pwr_lineups, record)
+        if old_total > new_total and record["status"] != "complete":
             record["home"], record["away"] = old["home"], old["away"]
             record["status"] = old["status"]
     changes = {k: v for k, v in record.items() if k != "_id"}

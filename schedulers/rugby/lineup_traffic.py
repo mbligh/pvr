@@ -123,7 +123,10 @@ def process(database, selected, *, apply=False, delays=None,
         last_request[provider] = monotonic()
         calls[provider] += 1
         try:
-            record = adapter.normalize(adapter.fetch(fixture), episode, now=utc(clock()))
+            # Timestamp the request start so a pre-kickoff response that arrives
+            # just after kickoff does not consume the kickoff refresh milestone.
+            checked_at = utc(clock())
+            record = adapter.normalize(adapter.fetch(fixture), episode, now=checked_at)
             updated = adapter.upsert(database, record)
             collection = {"pwr": "pwr_lineups", "prem": "prem_lineups", "world": "world_rugby_lineups"}[provider]
             sync_players(database, [(collection, record)], apply=True)

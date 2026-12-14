@@ -203,10 +203,13 @@ class Tests(unittest.TestCase):
         self.assertLessEqual(
             lineups["next_check_at"] - close, dt.timedelta(hours=3))
 
-    def test_candidates_do_not_poll_complete(self):
+    def test_candidates_poll_complete_at_kickoff(self):
         db = MagicMock()
         db.episodes.find.return_value = [EP]
-        db.pwr_lineups.find.return_value = [{"_id": EP["_id"], "status": "complete"}]
+        db.pwr_lineups.find.return_value = [{"_id": EP["_id"], "status": "complete",
+                                             "checked_at": NOW - dt.timedelta(minutes=20)}]
+        self.assertEqual(mod.candidates(db, now=NOW), [EP])
+        db.pwr_lineups.find.return_value[0]["checked_at"] = NOW
         self.assertEqual(mod.candidates(db, now=NOW), [])
         self.assertEqual(len(mod.candidates(db, now=NOW, force=True)), 1)
 

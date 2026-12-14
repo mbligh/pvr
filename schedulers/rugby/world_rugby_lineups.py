@@ -11,6 +11,8 @@ import urllib.error
 import urllib.request
 import uuid
 
+from . import lineup_schedule
+
 UTC = dt.timezone.utc
 SERIES = (
     "Rugby_Mens_Intl",
@@ -253,23 +255,18 @@ def normalize(payload, episode, now=None):
         "status": status, "source": "world.rugby", "checked_at": now,
     }
     if status != "complete":
-        kickoff = utc(episode.get("scheduled"))
-        if kickoff and now < kickoff + dt.timedelta(days=2):
-            interval = dt.timedelta(hours=3)
-        elif kickoff and now < kickoff + dt.timedelta(days=14):
-            interval = dt.timedelta(days=1)
-        else:
-            interval = dt.timedelta(days=30)
-        record["next_check_at"] = now + interval
+        record["next_check_at"] = lineup_schedule.next_incomplete_check(episode, now)
     return record
 
 
 def candidates(db, *, series=None, season=None, fixture=None, force=False,
-               limit=50, now=None):
+               limit=50, now=None, kickoff_only=False):
     now = utc(now or dt.datetime.now(UTC))
     if series is not None and series not in SERIES:
         raise ValueError(f"Not a World Rugby series: {series}")
     query = {"series_id": series if series else {"$in": list(SERIES)}}
+    if kickoff_only:
+        query["scheduled"] = {"$gt": now - lineup_schedule.THREE_HOURS, "$lte": now}
     if season is not None:
         query["season"] = season
     if fixture is not None:
@@ -282,7 +279,7 @@ def candidates(db, *, series=None, season=None, fixture=None, force=False,
     }))
     existing = {item["_id"]: item for item in db.world_rugby_lineups.find(
         {"_id": {"$in": [ep["_id"] for ep in episodes]}},
-        {"_id": 1, "status": 1, "next_check_at": 1},
+        {"_id": 1, "status": 1, "next_check_at": 1, "checked_at": 1},
     )}
     chosen = []
     for episode in episodes:
@@ -299,10 +296,7 @@ def candidates(db, *, series=None, season=None, fixture=None, force=False,
             scheduled = utc(episode.get("scheduled"))
             if scheduled is None or scheduled > now + dt.timedelta(days=3):
                 continue
-            if current.get("status") == "complete":
-                continue
-            due = utc(current.get("next_check_at"))
-            if due and due > now:
+            if not lineup_schedule.is_due(episode, current, now):
                 continue
         chosen.append(episode)
     chosen.sort(
@@ -319,8 +313,8 @@ def upsert(db, record):
         old_total = len(old.get("home", [])) + len(old.get("away", []))
         new_total = len(record["home"]) + len(record["away"])
         if old.get("status") == "complete" and record["status"] != "complete":
-            return False
-        if old_total > new_total:
+            return lineup_schedule.preserve_complete(db.world_rugby_lineups, record)
+        if old_total > new_total and record["status"] != "complete":
             record["home"], record["away"] = old["home"], old["away"]
             record["status"] = old["status"]
     update = {

@@ -38,8 +38,4 @@ match outcome, match events, or player statistics; it never modifies the
 spoiler-free episode calendar, `episodes` collection, or NFO.
 
 The default MongoDB connection comes from `~/.mongodb/pvr`, or from
-`MONGODB_URI` if defined. The optional one-shot cron entry is:
-
-```cron
-31 */3 * * * cd "$HOME/pvr" && ./import_rugby_lineups --apply --limit 50 >> "$HOME/pvr-lineups.log" 2>&1
-```
+`MONGODB_URI` if defined. See the unified [cron setup](RUGBY_LINEUPS.md#optional-cron) for normal and kickoff-aligned runs.
