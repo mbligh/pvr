@@ -237,12 +237,13 @@ def _run_unlocked(database, uri, destination, *, apply=False, allow_existing_epi
         # A published file remains intact even if writing the Atlas record
         # fails: operators can recover it with inventory_files --apply.
         try:
-            database.jobs.update_one({"_id": job_id}, {
-                "$set": {"status": "failed",
-                         "finished_at": dt.datetime.now(dt.timezone.utc),
-                         "error": str(exc)[:1000],
-                         "error_reason": failure_reason(exc)}
-            })
+            failure = {"status": "failed",
+                       "finished_at": dt.datetime.now(dt.timezone.utc),
+                       "error": str(exc)[:1000],
+                       "error_reason": failure_reason(exc)}
+            if getattr(exc, "tool_diagnostics", None) is not None:
+                failure["tool_diagnostics"] = exc.tool_diagnostics
+            database.jobs.update_one({"_id": job_id}, {"$set": failure})
         except Exception:
             pass
         raise

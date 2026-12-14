@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 from types import SimpleNamespace
 
-from downloaders import youtube
+from downloaders import bbc, youtube
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 CLI = importlib.machinery.SourceFileLoader(
@@ -299,6 +299,41 @@ class AtlasDownloaderTests(unittest.TestCase):
                                  source)
                 self.assertEqual(self.db.files.update_one.call_args.args[1]
                                  ["$set"]["release_uri"], uri)
+
+    def test_bbc_failure_records_bounded_redacted_tool_diagnostics(self):
+        uri = "bbc:m0034hxp"
+        self.db.releases.find_one.return_value = dict(
+            RELEASE, _id=uri, source="bbc", id="m0034hxp")
+
+        def execute(command, **kwargs):
+            return subprocess.CompletedProcess(
+                command, 1, "x" * 17000 + "\nINFO: no media streams",
+                "ERROR: metadata failed at https://example.org/video?pid=m0034hxp&sig=private&access_token=private\n"
+                "INFO: https://www.bbc.co.uk/iplayer/episode/m0034hxp\n"
+                "INFO: https://user:private@example.org/path?format=hd\n"
+                "Authorization: Bearer hidden\nERROR: HTTP 403")
+
+        def adapter(uri, destination, **kwargs):
+            return bbc.download(uri, destination, execute=execute, **kwargs)
+
+        with self.assertRaisesRegex(RuntimeError, "http 403"):
+            CLI.run(self.db, uri, self.destination, hostname="slagg",
+                    output=io.StringIO(), apply=True, bbc_downloader=adapter)
+        job = self.db.jobs.update_one.call_args.args[1]["$set"]
+        self.assertEqual(job["error_reason"], "http_403")
+        diagnostic = job["tool_diagnostics"]
+        self.assertIn("--pid m0034hxp", diagnostic["command"])
+        self.assertEqual(diagnostic["returncode"], 1)
+        self.assertIn("ERROR: HTTP 403", diagnostic["stderr"])
+        self.assertIn("INFO: no media streams", diagnostic["stdout"])
+        self.assertIn("truncated", diagnostic["stdout"])
+        self.assertIn("https://www.bbc.co.uk/iplayer/episode/m0034hxp", diagnostic["stderr"])
+        self.assertIn("https://example.org/video?pid=m0034hxp&sig=[redacted]&access_token=[redacted]",
+                      diagnostic["stderr"])
+        self.assertIn("https://[redacted]@example.org/path?format=hd", diagnostic["stderr"])
+        self.assertNotIn("private", str(diagnostic))
+        self.assertNotIn("hidden", str(diagnostic))
+        self.assertFalse(self.destination.exists())
 
     def test_rugbypass_accepts_linked_numbered_international_series(self):
         for series in ("Rugby_Mens_Intl", "Rugby_Womens_Intl", "Rugby_Mens_Nations"):

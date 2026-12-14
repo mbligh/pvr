@@ -6,8 +6,11 @@ published using atomic no-overwrite hard-link semantics.
 """
 import os
 import pathlib
+import re
+import shlex
 import subprocess
 import tempfile
+from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
 from inventory.scan import probe_video
 from downloaders.diagnostics import failure_reason, http_gone
@@ -24,7 +27,50 @@ def destination_path(destination):
     return destination
 
 
-def run_checked(command, *, execute=subprocess.run):
+_SENSITIVE_PARAMETER = re.compile(
+    r"(?:^|[-_])(?:auth|authorization|token|sig|signature|password|passwd|"
+    r"secret|credential|policy|key|jwt|hdnea|hdnts|hmac|session|cookie)"
+    r"(?:$|[-_])|^(?:apikey|accesskey|accesstoken|authtoken|keypairid|"
+    r"key-pair-id|x-amz-.*|x-goog-.*)$", re.IGNORECASE)
+
+
+def _redact_url(match):
+    url = match.group()
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "[malformed URL redacted]"
+    netloc = parts.netloc
+    if "@" in netloc:
+        netloc = "[redacted]@" + netloc.rsplit("@", 1)[1]
+
+    def redact_parameters(value):
+        fields = []
+        for field in value.split("&"):
+            key, separator, _ = field.partition("=")
+            if separator and _SENSITIVE_PARAMETER.search(unquote_plus(key)):
+                field = key + "=[redacted]"
+            fields.append(field)
+        return "&".join(fields)
+
+    return urlunsplit((parts.scheme, netloc, parts.path,
+                       redact_parameters(parts.query),
+                       redact_parameters(parts.fragment)))
+
+
+def _diagnostic_output(value):
+    """Keep ordinary URLs; redact known credential fields and URL userinfo."""
+    value = re.sub(r"(?im)^.*?(?<![\w/?&])(?:authorization|cookie|set-cookie|password|"
+                   r"token|signature|secret|credential|api[-_ ]?key)\s*:\s*.*$",
+                   "[sensitive line redacted]", value or "")
+    value = re.sub(r"https?://[^\s<>\"']+", _redact_url, value,
+                   flags=re.IGNORECASE)
+    # Preserve the end, where the tool usually reports the fatal error.
+    return ("[earlier output truncated]\n" + value[-16000:]
+            if len(value) > 16000 else value)
+
+
+def run_checked(command, *, execute=subprocess.run, capture_diagnostics=False):
     """No command shell. Avoid leaking sensitive signed URLs in exceptions."""
     result = execute(command, capture_output=True, text=True, check=False)
     if result.returncode:
@@ -33,9 +79,18 @@ def run_checked(command, *, execute=subprocess.run):
         raw = (result.stderr or "") + "\n" + (result.stdout or "")
         reason = "http_410" if http_gone(raw) else failure_reason(raw)
         detail = reason.replace("_", " ") if reason != "download_failed" else (
+            "see job tool_diagnostics" if capture_diagnostics else
             "inspect the original tool directly for details")
-        raise RuntimeError(
+        error = RuntimeError(
             f"{pathlib.Path(command[0]).name} failed (exit {result.returncode}); {detail}")
+        if capture_diagnostics:
+            error.tool_diagnostics = {
+                "command": shlex.join(command),
+                "returncode": result.returncode,
+                "stderr": _diagnostic_output(result.stderr),
+                "stdout": _diagnostic_output(result.stdout),
+            }
+        raise error
     return result
 
 

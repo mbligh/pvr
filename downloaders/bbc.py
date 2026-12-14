@@ -37,7 +37,7 @@ def download(uri, destination, *, get_iplayer="get_iplayer", ffmpeg="ffmpeg",
             "--tv-quality", "fhd,hd",
             "--force", "--no-metadata",
         ]
-        run_checked(command, execute=execute)
+        run_checked(command, execute=execute, capture_diagnostics=True)
         files = [x for x in stage.glob("*.mp4") if x.is_file() and
                  not x.is_symlink() and x.stat().st_size > 0]
         if len(files) != 1:

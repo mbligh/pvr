@@ -149,3 +149,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
   or recordings. Unfinished livestreams are reconsidered normally. Unknown
   and systemic failures remain fatal, with bounded reason codes in independent
   indexer poll states and existing backoff. See INDEXERS.md and POLLING.md.
+
+- Failed BBC get_iplayer commands retain bounded stdout and stderr with ordinary URLs preserved and known credentials redacted, exit code and shell-quoted command in private Atlas download jobs (`tool_diagnostics`); public status remains category-only.

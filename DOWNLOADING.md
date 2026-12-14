@@ -72,6 +72,12 @@ Both adapters stage an MP4 in a temporary directory, remux into MKV using
 using an atomic no-clobber hard link. Temporary output is removed whether
 the download succeeds or fails. Errors from these third-party tools are
 summarized without exposing private token-bearing diagnostic URLs.
+For failed BBC get_iplayer invocations, the Atlas `jobs.tool_diagnostics`
+field also stores the shell-quoted command, return code, and stdout/stderr
+tails (16,000 characters per stream), with ordinary URLs preserved and known sensitive query parameters, URL
+userinfo and credential-header lines redacted. Temporary staging paths in the recorded command are removed
+after the attempt; recreate the directories before rerunning it. The
+public status continues to use diagnostic categories only.
 
 BBC's iPlayer catalogue exposes only currently available episodes;
 RugbyPass relies on an existing private auth profile. The source-specific
