@@ -62,6 +62,66 @@ class RugbyLineupCommandTests(unittest.TestCase):
         self.assertEqual(world.call_args.kwargs["fixture"], WORLD_ID)
         self.assertEqual(world.call_args.kwargs["series"], "Rugby_Mens_Nations")
 
+    def test_episode_reference_provider_resolution(self):
+        for provider, fixture_id, ep in (("pwr", 295034, PWR),
+                                         ("prem", 294928, PREM),
+                                         ("world", WORLD_ID, WORLD)):
+            with self.subTest(provider=provider):
+                db = MagicMock()
+                db.episodes.find.return_value = [ep]
+                other = {**ep, "_id": "not-the-selected-episode"}
+                with patch.object(mod.PROVIDERS[provider], "candidates",
+                                  return_value=[ep, other]) as candidates:
+                    rows = mod.select_candidates(db, provider=provider,
+                        fixture="s2026e404", force=True, now=NOW)
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0]["fixture_id"], fixture_id)
+                self.assertEqual(candidates.call_args.kwargs["fixture"], fixture_id)
+                self.assertEqual(candidates.call_args.kwargs["season"], 2026)
+                self.assertTrue(candidates.call_args.kwargs["force"])
+                query = db.episodes.find.call_args.args[0]
+                self.assertEqual(query["season"], 2026)
+                self.assertEqual(query["episode"], 404)
+                self.assertIn(ep["series_id"], query["series_id"]["$in"])
+
+    def test_episode_reference_without_provider_is_resolved_if_unique(self):
+        db = MagicMock()
+        db.episodes.find.return_value = [PWR]
+        with patch.object(mod.pwr_lineups, "candidates", return_value=[PWR]):
+            rows = mod.select_candidates(db, fixture="S2026E0404", now=NOW)
+        self.assertEqual(rows[0]["provider"], "pwr")
+
+    def test_ambiguous_episode_reference_requires_disambiguation(self):
+        db = MagicMock()
+        db.episodes.find.return_value = [PWR, PREM]
+        with self.assertRaisesRegex(ValueError, "Ambiguous.*specify --series"):
+            mod.select_candidates(db, fixture="s2026e404", now=NOW)
+
+    def test_series_limits_episode_lookup(self):
+        db = MagicMock()
+        db.episodes.find.return_value = [WORLD]
+        with patch.object(mod.world_rugby_lineups, "candidates", return_value=[WORLD]):
+            rows = mod.select_candidates(db, fixture="s2026e404",
+                    series=WORLD["series_id"], now=NOW)
+        self.assertEqual(rows[0]["provider"], "world")
+        self.assertEqual(db.episodes.find.call_args.args[0]["series_id"],
+                         {"$in": [WORLD["series_id"]]})
+
+    def test_missing_episode_and_season_conflict(self):
+        db = MagicMock()
+        db.episodes.find.return_value = []
+        with self.assertRaisesRegex(ValueError, "No PVR episode"):
+            mod.select_candidates(db, provider="pwr", fixture="s2026e404", now=NOW)
+        with self.assertRaisesRegex(ValueError, "conflicts"):
+            mod.select_candidates(db, provider="pwr", fixture="s2026e404",
+                                  season=2025, now=NOW)
+
+    def test_episode_without_provider_identity(self):
+        db = MagicMock()
+        db.episodes.find.return_value = [{**PREM, "external_ids": {}}]
+        with self.assertRaisesRegex(ValueError, "no usable prem fixture ID"):
+            mod.select_candidates(db, provider="prem", fixture="s2026e404", now=NOW)
+
     def test_date_only_order(self):
         old = {**PWR, "scheduled": None, "scheduled_date": "2026-11-20"}
         self.assertGreater(mod.date_sort(WORLD), mod.date_sort(old))

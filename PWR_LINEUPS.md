@@ -11,7 +11,8 @@ home/away player IDs, names, positions and captain flags.
 The old `./import_pwr_lineups` remains a compatibility wrapper. See
 [RUGBY_LINEUPS.md](RUGBY_LINEUPS.md) for the unified command.
 `--season 2025`, `--fixture 295034`, `--limit 50`, and `--force`
-allow controlled backfill, direct checks and manual refresh.
+allow controlled backfill, direct checks and manual refresh. `--fixture` also
+accepts PVR episode references such as `s2026e404`.
 
 Routine runs ignore fixtures dated before **July 1, 2023**, because historical
 PWR team sheets are frequently missing or incomplete. This prevents repeated

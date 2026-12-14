@@ -12,6 +12,7 @@ Examples:
 ./import_rugby_lineups                       # preview, newest 50 eligible matches across all APIs
 ./import_rugby_lineups --apply --limit 0      # bounded backfill with per-provider limits
 ./import_rugby_lineups --provider pwr --apply
+./import_rugby_lineups --provider pwr --fixture s2026e404 --force --apply
 ./import_rugby_lineups --provider prem --fixture 294928 --apply
 ./import_rugby_lineups --provider world --fixture 1e74b48e-25fe-4ebe-beea-abb6cea010a0 --apply
 ./import_rugby_lineups --series Rugby_Womens_WXV --apply
@@ -23,8 +24,16 @@ Options: `--provider {all,pwr,prem,world}` (default all), `--series`,
 `--max-provider`, `--world-delay`, `--provider-delay`, `--kickoff-only` (only
 due fixtures within three hours after kickoff), `--force`
 (revisit completed or deliberately skipped matches), `--database`, and
-`--apply`. A fixture ID requires a provider or a series to disambiguate
-PWR and PREM numeric IDs. `--series` automatically chooses its provider.
+`--apply`. An official fixture ID requires a provider or a series to disambiguate
+PWR and PREM numeric IDs. `--fixture` also accepts a PVR episode reference
+such as `s2026e404`: the importer looks up `episodes.season` and
+`episodes.episode` in Atlas and resolves the official provider fixture ID.
+Episode references are restricted by `--provider` or `--series` when supplied;
+without either, the reference must be unique across all supported series.
+Ambiguous references, missing episodes, missing provider IDs and conflicting
+`--season` values are reported as errors rather than selecting a match
+arbitrarily. `--series` automatically chooses its provider. The usual
+eligibility rules still apply; use `--force` to refresh an already checked sheet.
 
 The former executable entry points `import_pwr_lineups` and
 `import_prem_lineups` remain as very small compatibility shims. Both call

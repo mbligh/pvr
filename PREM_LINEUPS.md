@@ -18,7 +18,8 @@ available entries, or
 The old `./import_prem_lineups` remains a compatibility wrapper. See
 [RUGBY_LINEUPS.md](RUGBY_LINEUPS.md) for the unified command.
 `--season 2026`, `--limit 50`, and `--force` are also supported. The
-`--fixture` argument uses the **official** PREM numeric match ID.
+`--fixture` argument accepts either the official PREM numeric match ID
+or a PVR episode reference such as `s2026e404`.
 
 The importer matches `episodes.external_ids.prem` to the source match ID.
 **Do not assume PREM episode `_id` contains the official match ID**: current
