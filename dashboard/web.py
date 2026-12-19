@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from inventory.scan import probe_video
 from .data import DashboardData, SERIES, filesize, quality
-from .match import load_match, render_match
+from .match import ID as MATCH_ID, load_match, render_match
 from .player_edit import FIELDS, find_player, render_editor, player_update
 from schedulers.rugby.rugbypass_profiles import run as refresh_player
 
@@ -70,11 +70,18 @@ def render_page(selected, rows, *, timezone, updated_at):
                      'Inspecting…</td>')
         title_attr = (item["title"] +
                       (f" · {item['venue']}" if item["venue"] else ""))
+        match_id = f"{selected}-{item['number']}"
+        match = MATCH_ID.fullmatch(match_id)
+        title = esc(item["title"])
+        if match and int(match[3]) > 0:
+            event_title = f'<a href="/match/{esc(match_id)}">{title}</a>'
+        else:
+            event_title = f'<span>{title}</span>'
         body.append(
             '<tr>'
             f'<td class="date" title="{esc(item["date"])}">{esc(item["date"])}</td>'
             f'<td class="episode mono">{esc(item["number"])}</td>'
-            f'<td class="event" title="{esc(title_attr)}"><span>{esc(item["title"])}</span></td>'
+            f'<td class="event" title="{esc(title_attr)}">{event_title}</td>'
             f'<td><span class="status {badge_class}">{esc(status)}</span></td>'
             f'{qcell}'
             f'<td class="size mono">{esc(item["size"])}</td>'

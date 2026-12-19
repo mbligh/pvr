@@ -151,3 +151,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
   indexer poll states and existing backoff. See INDEXERS.md and POLLING.md.
 
 - Failed BBC get_iplayer commands retain bounded stdout and stderr with ordinary URLs preserved and known credentials redacted, exit code and shell-quoted command in private Atlas download jobs (`tool_diagnostics`); public status remains category-only.
+
+- The library dashboard links numbered rugby fixture titles to their existing spoiler-free match information pages; Formula 1 and unnumbered fixture titles remain plain text.

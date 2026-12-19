@@ -79,7 +79,8 @@ th:nth-child(5) { width: 203px; }
 th:nth-child(6) { width: 83px; }
 th:nth-child(7) { width: 100px; }
 .event { font-weight: 530; min-width: 180px; }
-.event > span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.event > span, .event > a { display: block; overflow: hidden; text-overflow: ellipsis; }
+.event > a { color: var(--accent); text-decoration: underline; }
 .date { color: #c6d3e4; }
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12px; }

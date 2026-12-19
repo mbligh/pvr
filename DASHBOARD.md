@@ -117,6 +117,8 @@ connection to run these tests.
 
 ## Rugby match information
 
+The library dashboard links each numbered rugby event title directly to its match information page. Unnumbered fixtures and Formula 1 event titles remain plain text.
+
 Each numbered rugby episode has a stable URL, e.g. http://slagg:8787/match/Rugby_Womens_PWR-s2026e301. Every request reads Atlas directly; no provider calls or database writes. Missing lineups or crew are displayed independently. External source pages may contain spoilers. New rugby NFO plots include an HTML link. Set `PVR_MATCH_BASE_URL` when importing fixtures or backfilling to override the default http://slagg:8787.
 
 Existing canonical episode sidecars can be updated without changing recordings:

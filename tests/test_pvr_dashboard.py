@@ -224,6 +224,30 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("No recordings are modified", page)
         self.assertIn("7 days", page)
 
+    def test_rugby_event_titles_link_to_match_pages(self):
+        series = "Rugby_Mens_Prem"
+        self.events.extend([
+            episode(series, number=602, title="Gloucester Rugby vs Newcastle Red Bulls"),
+            episode(series, number=603, title="A & B vs <C>"),
+            episode(series, number=None, title="Unnumbered fixture"),
+            episode("Formula_1", number=602, title="Race"),
+        ])
+        rows = self.data.rows(series, now=NOW)
+        page = render_page(series, rows, timezone=TZ, updated_at=NOW)
+        self.assertIn('<a href="/match/Rugby_Mens_Prem-s2026e602">Gloucester Rugby vs Newcastle Red Bulls</a>', page)
+        self.assertIn('<a href="/match/Rugby_Mens_Prem-s2026e603">A &amp; B vs &lt;C&gt;</a>', page)
+        self.assertIn('<span>Unnumbered fixture</span>', page)
+        self.assertEqual(page.count('href="/match/'), 2)
+
+        rows = self.data.rows("Rugby_Womens_PWR", now=NOW)
+        page = render_page("Rugby_Womens_PWR", rows, timezone=TZ, updated_at=NOW)
+        self.assertIn('href="/match/Rugby_Womens_PWR-s2026e101"', page)
+
+        rows = self.data.rows("Formula_1", now=NOW)
+        page = render_page("Formula_1", rows, timezone=TZ, updated_at=NOW)
+        self.assertIn('<span>Race</span>', page)
+        self.assertNotIn('href="/match/', page)
+
     def test_series_navigation_has_three_ordered_nonwrapping_rows(self):
         page = render_page("Rugby_Mens_Championship", [],
                            timezone=TZ, updated_at=NOW)
