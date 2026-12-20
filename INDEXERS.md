@@ -27,7 +27,11 @@ On slagg (system Python, no virtual environment):
 BBC uses the iPlayer iBL catalogue and works for BBC Sport online-only
 programmes which don't appear in the regular get_iplayer broadcast cache.
 The default brand is PWR (`m001mnb5`); configure other brands with
-`--brand`.
+`--brand`. Bulk catalogue requests include `mixin=live`; only episodes with
+an explicit boolean `live: false` and `status: "available"` are emitted.
+Live, upcoming, unavailable and missing/ambiguous state entries are skipped
+and reconsidered on subsequent scans, without per-episode requests or a
+fixed kickoff delay. Already indexed releases are not changed by this filter.
 
 YouTube delegates channel/playlist enumeration to an installed `yt-dlp`.
 The PWR indexer flat-scans the official **/streams** tab and

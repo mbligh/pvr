@@ -21,6 +21,7 @@ ingest = load("index_releases", "pvr_release_ingest")
 class BBCIndexTests(unittest.TestCase):
     def example(self):
         return {"type": "episode", "id": "m0034hxp",
+                "live": False, "status": "available",
                 "title": "Premiership Women's Rugby",
                 "subtitle": "2026/27: Loughborough Lightning v Trailfinders",
                 "release_date": "20 Nov 2026",
@@ -44,7 +45,34 @@ class BBCIndexTests(unittest.TestCase):
         self.assertEqual(len(result), 1)
         self.assertEqual(len(urls), 1)
         self.assertIn("page=1", urls[0])
+        self.assertIn("mixin=live", urls[0])
         self.assertEqual(bbc.discover("m001mnb5", search="no match", fetch=fake), [])
+
+    def test_only_explicitly_nonlive_available_episodes(self):
+        for value in (True, None, 0, "false"):
+            with self.subTest(live=value):
+                self.assertIsNone(bbc.convert_episode(dict(self.example(), live=value), "m001mnb5"))
+        for value in ("unavailable", "upcoming", None):
+            with self.subTest(status=value):
+                self.assertIsNone(bbc.convert_episode(dict(self.example(), status=value), "m001mnb5"))
+        for field in ("live", "status"):
+            episode = self.example()
+            del episode[field]
+            with self.subTest(missing=field):
+                self.assertIsNone(bbc.convert_episode(episode, "m001mnb5"))
+
+    def test_live_episode_is_reconsidered_when_available_on_demand(self):
+        episode = dict(self.example(), id="l0059713", type="episode_large", live=True)
+        completed = self.example()
+
+        def fake(url):
+            return {"programme_episodes": {"count": 2, "elements": [episode, completed]}}
+
+        self.assertEqual([r["id"] for r in bbc.discover("m001mnb5", fetch=fake)],
+                         ["m0034hxp"])
+        episode["live"] = False
+        self.assertEqual({r["id"] for r in bbc.discover("m001mnb5", fetch=fake)},
+                         {"m0034hxp", "l0059713"})
 
     def test_invalid_response_rejected(self):
         with self.assertRaises(ValueError):

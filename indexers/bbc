@@ -36,6 +36,10 @@ def parse_release_date(value):
 def convert_episode(episode, brand):
     if not isinstance(episode, dict):
         return None
+    # A listed episode can still be an in-progress online broadcast.
+    # Require explicit on-demand availability; unknown live state is not safe.
+    if episode.get("live") is not False or episode.get("status") != "available":
+        return None
     pid = episode.get("id")
     if not isinstance(pid, str) or not PID.fullmatch(pid):
         return None
@@ -66,7 +70,7 @@ def discover(brand, *, search=None, max_pages=20, fetch=read_json):
     found = {}
     term = search.casefold() if search else ""
     for page in range(1, max_pages + 1):
-        query = urllib.parse.urlencode({"per_page": 200, "page": page})
+        query = urllib.parse.urlencode({"per_page": 200, "page": page, "mixin": "live"})
         response = fetch(f"{IBL}/programmes/{brand}/episodes?{query}")
         listing = response.get("programme_episodes")
         if not isinstance(listing, dict) or not isinstance(listing.get("elements"), list):

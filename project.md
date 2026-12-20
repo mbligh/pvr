@@ -153,3 +153,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - Failed BBC get_iplayer commands retain bounded stdout and stderr with ordinary URLs preserved and known credentials redacted, exit code and shell-quoted command in private Atlas download jobs (`tool_diagnostics`); public status remains category-only.
 
 - The library dashboard links numbered rugby fixture titles to their existing spoiler-free match information pages; Formula 1 and unnumbered fixture titles remain plain text.
+
+- BBC iPlayer discovery requests `mixin=live` in the bulk PWR catalogue and emits only entries with explicit `live: false` and `status: available`. Skipped entries are reconsidered on subsequent scans; no fixed kickoff delay or additional per-episode request is needed. Existing release and download history is unchanged.
