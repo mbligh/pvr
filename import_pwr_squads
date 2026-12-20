@@ -1,0 +1,6 @@
+#!/usr/bin/env python3
+"""Import whole club squads from the official PWR site."""
+from schedulers.rugby.pwr_squads import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())
