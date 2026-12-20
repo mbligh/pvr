@@ -155,3 +155,5 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 - The library dashboard links numbered rugby fixture titles to their existing spoiler-free match information pages; Formula 1 and unnumbered fixture titles remain plain text.
 
 - BBC iPlayer discovery requests `mixin=live` in the bulk PWR catalogue and emits only entries with explicit `live: false` and `status: available`. Skipped entries are reconsidered on subsequent scans; no fixed kickoff delay or additional per-episode request is needed. Existing release and download history is unchanged.
+
+- Rugby selection, upgrades and incoming cleanup share the BBC-over-YouTube preference: if eligible BBC media competes, exclude YouTube from the quality ranking. Minimum media eligibility, measured ranking of other sources, F1 commentary ranking and history-based retry safeguards are unchanged. Previously compared or replaced releases are not reopened automatically.

@@ -91,6 +91,31 @@ class UpgradeTests(unittest.TestCase):
         self.new["upgrade_compared_at"] = True
         self.assertEqual(self.plan()["reason"], "no_uncompared_upgrade")
 
+    def test_bbc_replaces_youtube_regardless_of_quality(self):
+        self.old["release_uri"] = "youtube:-zIjgkPOIFs"
+        self.old["media"]["video"]["fps"] = 58
+        self.new["release_uri"] = "bbc:l0059713"
+        self.new["media"]["video"].update(height=720, fps=25)
+        # A fresh verified local copy can be compared even if the same BBC
+        # release was downloaded/replaced under the old policy.
+        self.old["upgrade_seen_uris"] = [self.old["release_uri"], self.new["release_uri"]]
+        self.assertEqual(self.plan()["candidate_file_ids"], [self.new["_id"]])
+        self.assertEqual(self.execute()["status"], "upgraded")
+        self.assertEqual(self.db.files.replace_one.call_args.args[1]["release_uri"],
+                         "bbc:l0059713")
+
+    def test_youtube_never_replaces_eligible_bbc(self):
+        self.old["release_uri"] = "bbc:l0059713"
+        self.new["release_uri"] = "youtube:-zIjgkPOIFs"
+        self.assertEqual(self.execute()["status"], "not_better")
+        self.assertEqual(self.target.read_bytes(), b"original media")
+
+    def test_ineligible_bbc_does_not_block_youtube(self):
+        self.old["release_uri"] = "bbc:l0059713"
+        self.old["media"]["duration_seconds"] = 1000
+        self.new["release_uri"] = "youtube:-zIjgkPOIFs"
+        self.assertEqual(self.execute()["status"], "upgraded")
+
     def test_failed_atlas_commit_retains_both_copies(self):
         self.db.files.replace_one.side_effect = RuntimeError("Atlas unavailable")
         with self.assertRaises(RuntimeError):

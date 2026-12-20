@@ -66,9 +66,23 @@ class CleanupTests(unittest.TestCase):
         self.assertTrue(self.candidate.exists())
 
     def test_better_candidate_is_not_removed(self):
+        self.installed["release_uri"] = "rugbypass:123"
         self.installed["media"]["video"]["fps"] = 25
         self.assertEqual(self.cleanup(True)["files"], 0)
         self.assertTrue(self.candidate.exists())
+
+    def test_bbc_preference_controls_cleanup_in_both_directions(self):
+        self.installed["release_uri"] = "youtube:12345678901"
+        self.other["release_uri"] = "bbc:l0059713"
+        self.other["media"]["video"]["fps"] = 25
+        self.assertEqual(self.cleanup(True)["files"], 0)
+        self.assertTrue(self.candidate.exists())
+        self.installed["release_uri"] = "bbc:l0059713"
+        self.other["release_uri"] = "youtube:12345678901"
+        self.installed["media"]["video"]["fps"] = 25
+        self.other["media"]["video"]["fps"] = 50
+        self.assertEqual(self.cleanup(True)["files"], 1)
+        self.assertFalse(self.candidate.exists())
 
     def test_active_episode_and_reconciliation_are_protected(self):
         with episode_lock(self.incoming, "test"):

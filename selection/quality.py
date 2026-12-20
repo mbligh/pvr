@@ -74,12 +74,30 @@ def evaluate_file(record, *, min_duration_seconds=MIN_DURATION_SECONDS):
     return result
 
 
+def source_is(item, source):
+    uri = item.get("release_uri")
+    return isinstance(uri, str) and uri.startswith(source + ":")
+
+
+def prefer_bbc(verified):
+    """Suppress YouTube only when an eligible BBC recording is competing."""
+    return any(item["eligible"] and source_is(item, "bbc") for item in verified)
+
+
+def rugby_rank(item, *, bbc_available=False):
+    """Quality rank after applying the BBC-over-YouTube override."""
+    if not item["eligible"] or (bbc_available and source_is(item, "youtube")):
+        return (False, -1)
+    return (item["frame_rate_tier"] == "47plus", item["size_bytes"])
+
+
 def select(verified):
     """Select a deterministic winner from evaluated file records."""
     eligible = [item for item in verified if item["eligible"]]
+    bbc_available = prefer_bbc(eligible)
     order = lambda x: (
-        0 if x["frame_rate_tier"] == "47plus" else 1,
-        -x["size_bytes"],
+        -int(rugby_rank(x, bbc_available=bbc_available)[0]),
+        -rugby_rank(x, bbc_available=bbc_available)[1],
         str(x["file_id"]),  # stable tie-break
     )
     ranked = sorted(eligible, key=order)
@@ -96,6 +114,7 @@ def select(verified):
             "min_duration_seconds": MIN_DURATION_SECONDS,
             "preferred_fps": PREFERRED_FPS,
             "ranking": "largest_47plus_else_largest_other",
+            "source_preference": "bbc_over_youtube",
         },
     }
 

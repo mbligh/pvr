@@ -11,7 +11,7 @@ import uuid
 from filing.publish import (_copy_and_publish, ensure_unchanged, prepare_directory,
                             stat_identity, canonical_paths, validate_nfo)
 from inventory.scan import probe_video
-from selection.quality import evaluate_file
+from selection.quality import evaluate_file, prefer_bbc, rugby_rank
 from selection.f1_files import minimum_duration
 from selection.f1_releases import classification
 
@@ -20,11 +20,6 @@ def recovery_paths(target):
     target = Path(target)
     return tuple(target.with_name("." + target.name + ".pvr-upgrade-" + suffix)
                  for suffix in ("original", "stage"))
-
-
-def rank(item):
-    # Match selection policy, excluding its arbitrary file-ID tie-break.
-    return (item["frame_rate_tier"] == "47plus", item["size_bytes"]) if item["eligible"] else (False, -1)
 
 
 def verified_incumbent(record):
@@ -136,7 +131,7 @@ def compare_and_upgrade(db, row, *, hostname, sports_root, incoming_root,
         if f1:
             # Strict commentary improvement only. Same tier is never an upgrade.
             return -item["preference"] if item["eligible"] and item["preference"] < 4 else -5
-        return rank(item)
+        return rugby_rank(item, bbc_available=bbc_available)
 
     old_quality = evaluate(old)
     if (old.get("path") != str(target) or
@@ -153,6 +148,7 @@ def compare_and_upgrade(db, row, *, hostname, sports_root, incoming_root,
     if any(q.get("reason") in ("not_found", "inventory_changed", "not_regular_video")
            for _, q in measured):
         raise ValueError("Candidate changed; re-inventory before comparison")
+    bbc_available = not f1 and prefer_bbc([old_quality, *(q for _, q in measured)])
     winner, quality = max(measured, key=lambda pair: score(pair[1]))
     now = dt.datetime.now(dt.timezone.utc)
     job_id = uuid.uuid4().hex

@@ -216,8 +216,10 @@ the worker:
    It cannot reliably rank catalogue-only video quality before download.
 6. Applies the established quality rule: >=720p, duration >=3600s;
    largest file among recordings at >=47fps, otherwise largest lower-FPS
-   recording. 60fps does not automatically beat 48fps or 50fps; there is no BBC
-   preference except when BBC wins on measured quality.
+   recording. 60fps does not automatically beat 48fps or 50fps. An eligible
+   BBC copy overrides YouTube regardless of resolution, frame rate or size;
+   other sources compete using the measured quality rule. The override does
+   not bypass the minimum eligibility checks.
 7. Uses `file_recording` to publish only that selected source, with
    atomic no-clobber MKV and exact canonical NFO.
 8. Leaves all unselected recordings in `/data/incoming`; there is no
@@ -228,7 +230,8 @@ For a single missing release, the familiar preview action is
 `download_candidates_then_file` with an ordered `downloads` array.
 `action=file` means an eligible local recording can be published without
 downloading anything. The ordering BBC, YouTube, RugbyPass is only a stable
-transfer order, **not** a quality preference.
+transfer order; the separate BBC-over-YouTube override applies only to
+eligible measured recordings.
 
 `--max-candidates` counts the best existing local recording plus all new
 remote candidates and is limited to 1..5. If the limit is exceeded the
@@ -355,7 +358,7 @@ and age-grade titles are excluded. The existing Rugby24 downloader is reused.
 
 ## Automatic rugby upgrades
 
-The shared acquisition queue prioritizes missing fixtures, then checks installed canonical MKVs (including historical fixtures in the existing 2025+ scope) for previously uncompared indexed releases. The incumbent consumes one candidate slot. Candidates are downloaded and verified using existing provider locks and quality rules; ties keep the original. Rejected files remain in incoming with comparison metadata so they are not repeatedly downloaded. A hidden same-directory original and staged verified replacement protect the canonical video; the NFO is unchanged. Atlas upgrade jobs record comparisons and original provenance. A failed or interrupted swap retains recovery copies and blocks further upgrades of that episode pending manual reconciliation. Noncanonical, ambiguous or unverified library files are not automatically replaced. F1 uses the shared safe replacement mechanism with commentary preference and its own media thresholds.
+The shared acquisition queue prioritizes missing fixtures, then checks installed canonical MKVs (including historical fixtures in the existing 2025+ scope) for previously uncompared indexed releases. The incumbent consumes one candidate slot. Candidates are downloaded and verified using existing provider locks and quality rules, including BBC-over-YouTube; ties keep the original. Previously compared or replaced releases are not automatically reopened by this policy change. Rejected files remain in incoming with comparison metadata so they are not repeatedly downloaded. A hidden same-directory original and staged verified replacement protect the canonical video; the NFO is unchanged. Atlas upgrade jobs record comparisons and original provenance. A failed or interrupted swap retains recovery copies and blocks further upgrades of that episode pending manual reconciliation. Noncanonical, ambiguous or unverified library files are not automatically replaced. F1 uses the shared safe replacement mechanism with commentary preference and its own media thresholds.
 
 ### Automatic incoming cleanup and disk headroom
 

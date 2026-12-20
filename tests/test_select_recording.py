@@ -145,6 +145,25 @@ class QualityTests(unittest.TestCase):
         outcome = select([evaluate_file(yt), evaluate_file(bbc)])
         self.assertEqual(outcome["preferred_file_id"], bbc["_id"])
 
+    def test_bbc_overrides_youtube_quality(self):
+        bbc = dict(self.candidate("bbc", size=100, height=720, fps=25),
+                   release_uri="bbc:l0059713")
+        yt = dict(self.candidate("youtube", size=9000, fps=58),
+                  release_uri="youtube:-zIjgkPOIFs")
+        self.assertEqual(select([evaluate_file(yt), evaluate_file(bbc)])[
+            "preferred_file_id"], bbc["_id"])
+        # Other providers retain the ordinary measured quality comparison.
+        rp = dict(self.candidate("rugbypass", size=500, fps=50),
+                  release_uri="rugbypass:123")
+        self.assertEqual(select([evaluate_file(yt), evaluate_file(bbc), evaluate_file(rp)])[
+            "preferred_file_id"], rp["_id"])
+        self.assertEqual(select([evaluate_file(yt), evaluate_file(rp)])[
+            "preferred_file_id"], yt["_id"])
+        # Neither unavailable nor invalid BBC media suppresses YouTube.
+        bbc["media"]["duration_seconds"] = 1000
+        self.assertEqual(select([evaluate_file(yt), evaluate_file(bbc)])[
+            "preferred_file_id"], yt["_id"])
+
     def test_selector_reads_atlas_without_mutations(self):
         item = self.candidate("bbc", size=1000)
         database = MagicMock()

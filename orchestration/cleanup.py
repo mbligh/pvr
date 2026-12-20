@@ -14,10 +14,10 @@ import stat
 import sys
 
 from filing.publish import canonical_paths, stat_identity, ensure_unchanged
-from filing.upgrade import rank, recovery_paths
+from filing.upgrade import recovery_paths
 from orchestration.locks import DOWNLOAD_SITES, LockBusy, episode_lock, site_lock
 from selection.f1_files import minimum_duration
-from selection.quality import evaluate_file
+from selection.quality import evaluate_file, prefer_bbc, rugby_rank
 
 
 def unchanged(record, path):
@@ -116,7 +116,10 @@ def reclaim(db, *, sports_root, incoming_root, hostname=None, apply=False,
                     # Never remove a potentially better, unverified or unknown
                     # recording. Explicitly rejected ineligible candidates are
                     # retained as well, for conservative recovery.
-                    if not current["eligible"] or not other["eligible"] or rank(other) > rank(current):
+                    bbc_available = prefer_bbc([current, other])
+                    if (not current["eligible"] or not other["eligible"]
+                            or rugby_rank(other, bbc_available=bbc_available)
+                            > rugby_rank(current, bbc_available=bbc_available)):
                         continue
                 original = stat_identity(path)
                 kept = stat_identity(target)
