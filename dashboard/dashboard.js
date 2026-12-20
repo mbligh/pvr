@@ -51,7 +51,7 @@ document.addEventListener("contextmenu", (event) => {
     external.href = target.href;
     external.target = "_blank";
     external.rel = "noopener noreferrer";
-    external.textContent = "Open RugbyPass profile";
+    external.textContent = "Open player profile";
     menu.append(external);
   }
   const refresh = document.createElement("a");

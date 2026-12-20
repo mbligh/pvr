@@ -87,6 +87,10 @@ def load_match(db, identifier):
                      display_name=metadata.get(player_key(series, p), {}).get("name"),
                      edit_url=edit_path(player_key(series, p)) if player_key(series, p) in metadata else None)
                 for p in lineup.get(side, [])]
+    from .squad import squad_links
+    links = squad_links(db, series, event)
+    if links:
+        event = dict(event, squad_links=links)
     return event, lineup
 
 
@@ -94,6 +98,34 @@ def players(lineup, side):
     return {p["shirt_number"]: p for p in lineup.get(side, [])
             if type(p.get("shirt_number")) is int and 1 <= p["shirt_number"] <= 23
             and p.get("name")}
+
+
+def render_player(p):
+    if not p:
+        return "—"
+    name = esc(p.get("display_name") or p["name"])
+    edit = p.get("edit_url")
+    attr = f' data-player-edit="{esc(edit)}"' if edit else ""
+    url = p.get("rugbypass_url")
+    if isinstance(url, str) and re.fullmatch(re.escape(BASE) + r"[^/?#\s]+/", url):
+        name = f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer"{attr}>{name}</a>'
+    elif isinstance(p.get("official_profile_url"), str) and re.fullmatch(
+            r"https://www\.thepwr\.com/clubs/[a-z0-9-]+/players/[a-z0-9-]+\?seasonId=20[0-9]{2}01",
+            p["official_profile_url"]):
+        url = p["official_profile_url"]
+        name = f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer"{attr}>{name}</a>'
+    elif edit:
+        name = f'<a href="{esc(edit)}"{attr}>{name}</a>'
+    name += " (c)" if p.get("captain") else ""
+    photo = p.get("photo_url")
+    image = ""
+    if portrait_url(photo):
+        image = (f'<img src="{esc(photo)}" alt="" width="72" height="72" '
+                 'loading="lazy" decoding="async" referrerpolicy="no-referrer">')
+    international = international_flag(p.get("international"))
+    return (f'<div class="match-player"><span class="player-photo">{image}</span>'
+            f'<span class="player-name">{name}</span>'
+            f'<span class="player-international">{international}</span></div>')
 
 
 def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_York")):
@@ -105,35 +137,18 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
     subtitle = " · ".join(str(value) for value in (identifier, date_label, event.get("venue")) if value)
     home, away = players(lineup, "home"), players(lineup, "away")
     title = f'{event.get("home") or "Home"} vs {event.get("away") or "Away"}'
-    def player(p):
-        if not p:
-            return "—"
-        name = esc(p.get("display_name") or p["name"])
-        edit = p.get("edit_url")
-        attr = f' data-player-edit="{esc(edit)}"' if edit else ""
-        url = p.get("rugbypass_url")
-        if isinstance(url, str) and re.fullmatch(re.escape(BASE) + r"[^/?#\s]+/", url):
-            name = f'<a href="{esc(url)}" target="_blank" rel="noopener noreferrer"{attr}>{name}</a>'
-        elif edit:
-            name = f'<a href="{esc(edit)}"{attr}>{name}</a>'
-        name += " (c)" if p.get("captain") else ""
-        photo = p.get("photo_url")
-        image = ""
-        if portrait_url(photo):
-            image = (f'<img src="{esc(photo)}" alt="" width="72" height="72" '
-                     'loading="lazy" decoding="async" referrerpolicy="no-referrer">')
-        international = international_flag(p.get("international"))
-        return (f'<div class="match-player"><span class="player-photo">{image}</span>'
-                f'<span class="player-name">{name}</span>'
-                f'<span class="player-international">{international}</span></div>')
+    def team(side, fallback=""):
+        name = esc(event.get(side) or fallback)
+        url = (event.get("squad_links") or {}).get(side)
+        return f'<a href="{esc(url)}">{name}</a>' if url else name
     rows = []
     if home or away:
         for n in range(1, 24):
             if n in (1, 16):
                 rows.append(f'<tr><th></th><th class="team-middle">{"Starting XV" if n == 1 else "Replacements"}</th><th></th></tr>')
-            rows.append(f'<tr><td>{player(home.get(n))}</td><td class="team-middle">{n}</td><td>{player(away.get(n))}</td></tr>')
-    table = ('<table><thead><tr><th>' + esc(event.get("home"))
-             + '</th><th class="team-middle">No.</th><th>' + esc(event.get("away")) + '</th></tr></thead><tbody>'
+            rows.append(f'<tr><td>{render_player(home.get(n))}</td><td class="team-middle">{n}</td><td>{render_player(away.get(n))}</td></tr>')
+    table = ('<table><thead><tr><th>' + team("home")
+             + '</th><th class="team-middle">No.</th><th>' + team("away") + '</th></tr></thead><tbody>'
              + "".join(rows) + '</tbody></table>') if rows else '<p>Team lineups not available.</p>'
     officials = event.get("match_officials") or {}
     roles = "".join(f"<li>{label}: {esc(officials[key])}</li>" for key, label in OFFICIALS if officials.get(key))
@@ -161,7 +176,7 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{esc(title)}</title><link rel="stylesheet" href="/style.css"><script src="/dashboard.js" defer></script></head>
-<body><main class="shell match-page"><header><h1>{esc(title)}</h1>
+<body><main class="shell match-page"><header><h1>{team("home", "Home")} vs {team("away", "Away")}</h1>
 <p class="intro">{esc(subtitle)}</p></header>
 <section><h2>Team lineups</h2>{table}<p>{esc(lineup.get("source"))}{source_link(lineup.get("url"))}</p></section>
 <section><h2>Match officials</h2>{("<ul>" + roles + "</ul>" + source_link(officials.get("url"))) if roles else "<p>Officials not available.</p>"}</section>
