@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from inventory.scan import probe_video
 from .data import DashboardData, SERIES, filesize, quality
 from .match import ID as MATCH_ID, load_match, render_match
+from .squad import load_squad, render_squad
 from .player_edit import FIELDS, find_player, render_editor, player_update
 from schedulers.rugby.rugbypass_profiles import run as refresh_player
 
@@ -255,6 +256,13 @@ def make_handler(data, *, quality_lookup=None, now_fn=None):
                         self.send("Player not found", "text/plain; charset=utf-8", status=404)
                     else:
                         self.send(render_editor(player, token(player)), "text/html; charset=utf-8")
+                    return
+                if path.startswith("/squad/"):
+                    squad = load_squad(data.database, path)
+                    if squad is None:
+                        self.send("Squad not found", "text/plain; charset=utf-8", status=404)
+                    else:
+                        self.send(render_squad(*squad, timezone=data.timezone), "text/html; charset=utf-8")
                     return
                 if path.startswith("/match/"):
                     identifier = path.removeprefix("/match/")

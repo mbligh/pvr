@@ -131,10 +131,30 @@ python3 backfill_rugby_match_links --series Rugby_Womens_PWR --apply
 Omit --series for all rugby series. Preview is default; applied updates preserve other XML bytes and file ownership/mode, skipping malformed or mismatched NFOs. Run while filing/inventory jobs are idle. Refresh affected Jellyfin episode metadata after updating. Restart the dashboard after pulling changes.
 
 
+## Squad pages
+
+Team names in match headings and lineup table headers link to the stored
+squad, when available. For example:
+
+    http://slagg:8787/squad/Rugby_Womens_PWR/saracens-women
+
+PWR pages use all players from the active official `pvr.pwr_squads` roster,
+grouped by listed position, including players not yet selected for a match.
+PREM and senior national teams use the existing RugbyPass-derived
+`pvr.teams` membership and are labelled as potentially incomplete or
+historical. Exact team aliases and gender-scoped identifiers avoid mixing
+men's and women's teams. Pages join player metadata in one Atlas query,
+use catalogue portraits (or official PWR portrait URLs as fallback), and
+display flags only when an international affiliation is known. Verified or
+manually curated RugbyPass profiles take precedence over the official player
+link; official PWR links are used for unverified players or unresolved identities.
+The existing right-click player editor is available for joined catalogue
+records. No provider HTTP calls or writes occur on squad page requests.
+
 ## Player editor
 
-Right-click a player name on a match page to open the context menu, including
-Edit player, Open RugbyPass profile and Refresh player metadata. Normal
+Right-click a player name on a match or squad page to open the context menu, including
+Edit player, Open player profile and Refresh player metadata. Normal
 left-click opens RugbyPass (or the editor if no profile URL exists).
 The local editor URL is e.g. /player/women/abbie-fleming/edit. Gender is
 part of the key; punctuation/accents that cannot be reversed unambiguously
