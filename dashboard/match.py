@@ -143,9 +143,10 @@ def render_match(identifier, event, lineup, *, timezone=ZoneInfo("America/New_Yo
         return f'<a href="{esc(url)}">{name}</a>' if url else name
     rows = []
     if home or away:
+        sections = {1: "Forwards", 9: "Backs", 16: "Replacements"}
         for n in range(1, 24):
-            if n in (1, 16):
-                rows.append(f'<tr><th></th><th class="team-middle">{"Starting XV" if n == 1 else "Replacements"}</th><th></th></tr>')
+            if n in sections:
+                rows.append(f'<tr><th></th><th class="team-middle">{sections[n]}</th><th></th></tr>')
             rows.append(f'<tr><td>{render_player(home.get(n))}</td><td class="team-middle">{n}</td><td>{render_player(away.get(n))}</td></tr>')
     table = ('<table><thead><tr><th>' + team("home")
              + '</th><th class="team-middle">No.</th><th>' + team("away") + '</th></tr></thead><tbody>'

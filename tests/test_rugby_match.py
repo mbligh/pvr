@@ -120,6 +120,11 @@ class MatchTests(unittest.TestCase):
                             {"home": [{"shirt_number": 1, "name": "Home Player"}],
                              "away": [{"shirt_number": 1, "name": "Away Player"}]})
         self.assertIn('<th>Home</th><th class="team-middle">No.</th><th>Away</th>', page)
-        self.assertIn('<th></th><th class="team-middle">Starting XV</th><th></th>', page)
-        self.assertIn('<th></th><th class="team-middle">Replacements</th><th></th>', page)
+        import re
+        self.assertEqual(re.findall(r'<th class="team-middle">([^<]+)</th>|<td class="team-middle">([^<]+)</td>', page),
+                         [("No.", ""), ("Forwards", "")]
+                         + [("", str(n)) for n in range(1, 9)]
+                         + [("Backs", "")] + [("", str(n)) for n in range(9, 16)]
+                         + [("Replacements", "")] + [("", str(n)) for n in range(16, 24)])
+        self.assertNotIn("Starting XV", page)
         self.assertIn('</div></td><td class="team-middle">1</td><td><div', page)

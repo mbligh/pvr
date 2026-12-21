@@ -106,7 +106,7 @@ World Rugby enrichment is rate-limited (sequential, 10 seconds, max 24 pages/run
 
 - Match team sheets use a shared 180px maximum name track and fixed 56px flag track per row, keeping flags vertically aligned within each team while retaining the 100px team gutter. Name tracks shrink on narrower tables.
 
-- Match team sheets place the shared shirt numbers and Starting XV/Replacements labels in the central 100px dark gutter, between equal-width team columns.
+- Match team sheets place the shared shirt numbers and Forwards (1–8), Backs (9–15) and Replacements (16–23) labels in the central 100px dark gutter, between equal-width team columns.
 
 
 - Manually researched profile identities can store a URL-bound expected heading in `rugbypass_reviewed_identity` (with historical lineup evidence); this permits documented spelling/name variants without accepting arbitrary aliases. Exhausted 404s retry after 90 days, rejected identities after 30 days, and other non-cooldown failures after 7 days. Store the diagnostic in `profile_error` and clear it on success.
