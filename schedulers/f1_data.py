@@ -83,7 +83,9 @@ def collect(year, api_key, timeout, meeting_keys=None, limit=None):
     if not isinstance(listing, dict) or not isinstance(listing.get("events"), list):
         raise ValueError("Event listing response does not contain an events array")
     actual_year = str(listing.get("seasonFromEventListing") or listing.get("year") or "")
-    if actual_year != str(year):
+    if not re.fullmatch(r"[0-9]{4}", actual_year) or not 1950 <= int(actual_year) <= 2100:
+        raise ValueError(f"Event listing returned invalid season {actual_year or 'unknown'}")
+    if year is not None and actual_year != str(year):
         raise ValueError(
             f"Event listing returned season {actual_year or 'unknown'}, not {year}; "
             "the API may only return the current season"
@@ -131,20 +133,22 @@ def collect(year, api_key, timeout, meeting_keys=None, limit=None):
     }
 
 
-def fetch_season(year, *, api_key=None, timeout=25, meeting_keys=None, limit=None):
+def fetch_season(year=None, *, api_key=None, timeout=25, meeting_keys=None, limit=None):
     """Fetch official season data for CLI and in-process scheduler consumers.
 
     Use the same public browser API-key discovery and source validation in
     both modes. An explicit key or F1_API_KEY skips HTML key discovery.
     """
-    key = api_key or os.environ.get("F1_API_KEY") or discover_api_key(year, timeout)
+    # The listing is not year-specific; the HTML year is only for key discovery.
+    page_year = year if year is not None else dt.datetime.now(dt.timezone.utc).year
+    key = api_key or os.environ.get("F1_API_KEY") or discover_api_key(page_year, timeout)
     return collect(year, key, timeout, meeting_keys=meeting_keys, limit=limit)
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--year", type=int, default=dt.datetime.now(dt.timezone.utc).year,
-                        help="Expected season and key-discovery page (default: current year)")
+    parser.add_argument("--year", type=int,
+                        help="Require this season (default: follow the active API season)")
     parser.add_argument("--meeting", action="append", dest="meeting_keys", metavar="KEY",
                         help="Fetch just this meetingKey (repeatable)")
     parser.add_argument("--limit", type=int, metavar="N",

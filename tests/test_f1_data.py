@@ -47,6 +47,24 @@ class F1DataTests(unittest.TestCase):
         self.assertNotEqual(result["meetings"][0]["sessions"],
                             self.detail["seasonContext"]["timetables"])
 
+    def test_automatic_season_follows_listing(self):
+        self.listing["seasonFromEventListing"] = "2027"
+        with patch.object(f1, "api_json", side_effect=[self.listing, self.detail]):
+            self.assertEqual(f1.collect(None, "test-key", 10)["season"], "2027")
+        for bad_year in ("", "unknown", "9999"):
+            self.listing["seasonFromEventListing"] = bad_year
+            with patch.object(f1, "api_json", return_value=self.listing):
+                with self.assertRaisesRegex(ValueError, "invalid season"):
+                    f1.collect(None, "test-key", 10)
+
+    def test_auto_fetch_does_not_force_calendar_year(self):
+        with patch.dict("os.environ", {}, clear=True), \
+             patch.object(f1, "discover_api_key", return_value="key") as discover, \
+             patch.object(f1, "collect", return_value={"season": "2027"}) as collect:
+            self.assertEqual(f1.fetch_season(), {"season": "2027"})
+        discover.assert_called_once_with(f1.dt.datetime.now(f1.dt.timezone.utc).year, 25)
+        collect.assert_called_once_with(None, "key", 25, meeting_keys=None, limit=None)
+
     def test_rejects_other_season_and_wrong_meeting(self):
         with patch.object(f1, "api_json", return_value=self.listing):
             with self.assertRaisesRegex(ValueError, "not 2025"):

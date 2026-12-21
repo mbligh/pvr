@@ -93,8 +93,14 @@ See the per-run summaries with:
 
     tail -100 ~/.log/pvr-f1
 
-Import the official Formula 1 episode schedule separately each year;
-this runner indexes releases, not new episodes. Automatic commentary upgrades
+Refresh the official Formula 1 episode schedule separately with
+`./import_f1 --apply`; this runner indexes releases, not new episodes.
+Without `--year`, the importer follows the active season returned by the
+F1 API, including a December rollover. An explicit `--year` remains strict.
+Equal start/end timestamps for free practice are imported with a provisional
+60-minute duration, a warning, and `scheduled_end_estimated: true`; the next
+valid timetable replaces the estimate. Reversed timestamps and zero-duration
+non-practice sessions still fail with meeting/session context. Automatic commentary upgrades
 use the same five-day window, with missing sessions prioritized. Use --backfill
 manually for older events. Unknown incumbent commentary is not guessed.
 Only strictly better commentary (dedicated Sky > MULTi with Sky > F1TV >

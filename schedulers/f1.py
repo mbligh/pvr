@@ -76,9 +76,19 @@ def session_times(session, meeting):
             raise ValueError(f"{field}: GMT offset {offset} disagrees with {tzname}")
         local_times.append(local)
     start, end = local_times
-    if end <= start:
-        raise ValueError("Session ends before it starts")
-    return start.astimezone(UTC), end.astimezone(UTC), start.date().isoformat()
+    start_utc, end_utc = start.astimezone(UTC), end.astimezone(UTC)
+    estimated = False
+    if end_utc == start_utc and session.get("session") in ("p1", "p2", "p3"):
+        # An equal start/end is sometimes published for a future practice.
+        # Keep the official start and use the normal one-hour practice duration.
+        end_utc = start_utc + dt.timedelta(hours=1)
+        estimated = True
+        print(f"Warning: {meeting.get('meetingName')} {session['session']}: "
+              f"zero-duration timetable at {session['startTime']}; "
+              "estimating a 60-minute practice", file=sys.stderr)
+    elif end_utc <= start_utc:
+        raise ValueError("Session end is not after start")
+    return start_utc, end_utc, start.date().isoformat(), estimated
 
 
 def build_episodes(payload):
@@ -135,7 +145,11 @@ def build_episodes(payload):
                 raise ValueError(f"Duplicate session ID or episode: {stable_id}, {year}E{number}")
             seen_ids.add(stable_id)
             seen_episodes.add((year, number))
-            start, end, aired = session_times(session, meeting)
+            try:
+                start, end, aired, estimated = session_times(session, meeting)
+            except ValueError as exc:
+                raise ValueError(f"{name} (meeting {key}), {code}: {exc} "
+                                 f"({session.get('startTime')} to {session.get('endTime')})") from exc
             if start.year not in (year - 1, year, year + 1):
                 raise ValueError(f"Meeting {key}: session time outside season")
             session_name = SESSION_NAMES[code]
@@ -156,6 +170,7 @@ def build_episodes(payload):
                 "_id": stable_id, "series_id": SERIES_ID, "showtitle": SHOWTITLE,
                 "season": year, "episode": number, "round": round_no, "title": title,
                 "scheduled": start, "scheduled_end": end,
+                "scheduled_end_estimated": estimated,
                 "duration": int((end - start).total_seconds()),
                 "scheduled_date": aired,
                 "meeting_name": name, "meeting_key": key,
@@ -223,7 +238,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=pathlib.Path, metavar="FILE",
                         help="Saved f1_data JSON; - for stdin (default: fetch live)")
-    parser.add_argument("--year", type=int, help="Expected season (default: current year)")
+    parser.add_argument("--year", type=int, help="Require this season (default: follow the active API season)")
     parser.add_argument("--database", default=os.getenv("MONGODB_DATABASE", "pvr"))
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true",
@@ -235,7 +250,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.jsonl and args.apply:
         parser.error("--jsonl and --apply are mutually exclusive")
-    year = args.year or dt.datetime.now(UTC).year
+    year = args.year
     def fetch_episodes():
         source = read_source(args.input, year)
         if args.year is not None and str(source.get("season")) != str(args.year):
@@ -262,6 +277,7 @@ def main(argv=None):
         report = {"season": episodes[0]["season"], "series_id": SERIES_ID,
                   "meetings": len({ep["meeting_key"] for ep in episodes}),
                   "sessions": len(episodes), "preview": not args.apply,
+                  "estimated_session_ends": sum(ep["scheduled_end_estimated"] for ep in episodes),
                   "first_episode": episodes[0]["episode"],
                   "last_episode": episodes[-1]["episode"],
                   "database": args.database if args.apply else None}

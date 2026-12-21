@@ -87,6 +87,58 @@ class F1ImportTests(unittest.TestCase):
         self.assertIn("<episode>127</episode>", result[-1]["nfo"])
         self.assertIn("Formula_1-s2026e127", result[-1]["nfo_path"])
 
+    def test_default_import_follows_source_season(self):
+        import contextlib
+        import io
+        import json
+        data = self.payload()
+        data["season"] = "2027"
+        for session in data["meetings"][1]["sessions"]:
+            for field in ("startTime", "endTime"):
+                session[field] = session[field].replace("2026", "2027")
+        with patch.object(f1, "read_source", return_value=data) as fetch, \
+             contextlib.redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(f1.main(["--dry-run"]), 0)
+        fetch.assert_called_once_with(None, None)
+        self.assertEqual(json.loads(output.getvalue())["season"], 2027)
+
+    def test_mexican_practice_zero_duration_is_estimated_and_correctable(self):
+        import contextlib
+        import io
+        data = self.payload()
+        data["season"] = "2027"
+        meeting = data["meetings"][1]
+        meeting["event"].update(meetingName="Mexican Grand Prix", roundText="ROUND 20")
+        session = meeting["sessions"][1]
+        session.update(startTime="2027-10-29T15:00:00", endTime="2027-10-29T15:00:00",
+                       timezone="America/Mexico_City", gmtOffset="-06:00")
+        meeting["sessions"] = [session]
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            ep = f1.build_episodes(data)[0]
+        self.assertEqual(ep["episode"], 202)
+        self.assertEqual(ep["scheduled"].isoformat(), "2027-10-29T21:00:00+00:00")
+        self.assertEqual(ep["scheduled_end"].isoformat(), "2027-10-29T22:00:00+00:00")
+        self.assertEqual(ep["duration"], 3600)
+        self.assertTrue(ep["scheduled_end_estimated"])
+        self.assertIn("Mexican Grand Prix p2", err.getvalue())
+        session["endTime"] = "2027-10-29T16:30:00"
+        corrected = f1.build_episodes(data)[0]
+        self.assertEqual(corrected["_id"], ep["_id"])
+        self.assertEqual(corrected["duration"], 5400)
+        self.assertFalse(corrected["scheduled_end_estimated"])
+
+    def test_reversed_practice_and_zero_duration_race_are_rejected_with_context(self):
+        data = self.payload()
+        session = data["meetings"][1]["sessions"][0]
+        session["endTime"] = "2026-08-28T08:00:00"
+        with self.assertRaisesRegex(ValueError, "Dutch Grand Prix.*p1.*end is not after start"):
+            f1.build_episodes(data)
+        session["endTime"] = "2026-08-28T10:00:00"
+        race = data["meetings"][1]["sessions"][-1]
+        race["endTime"] = race["startTime"]
+        with self.assertRaisesRegex(ValueError, "Dutch Grand Prix.*r:.*end is not after start"):
+            f1.build_episodes(data)
+
     def test_sparse_episode_numbers(self):
         data = self.payload()
         data["meetings"][1]["sessions"] = [e for e in data["meetings"][1]["sessions"]
