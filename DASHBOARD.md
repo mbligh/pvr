@@ -139,7 +139,8 @@ squad, when available. For example:
     http://slagg:8787/squad/Rugby_Womens_PWR/saracens-women
 
 PWR pages use all players from the active official `pvr.pwr_squads` roster,
-grouped by listed position, including players not yet selected for a match.
+grouped by listed position in conventional shirt-number order (Prop to Fullback),
+including players not yet selected for a match. Unknown positions appear last.
 PREM and senior national teams use the existing RugbyPass-derived
 `pvr.teams` membership and are labelled as potentially incomplete or
 historical. Exact team aliases and gender-scoped identifiers avoid mixing

@@ -21,6 +21,13 @@ PREM_ALIASES = {
     "newcastle": "newcastle", "northampton": "northampton", "northamptonsaints": "northampton",
     "sale": "sale", "salesharks": "sale", "saracens": "saracens",
 }
+POSITION_ORDER = ("Prop", "Hooker", "Lock", "Flanker", "No. 8",
+                  "Scrum-Half", "Fly-Half", "Centre", "Wing", "Fullback")
+POSITION_RANK = {name: i for i, name in enumerate(POSITION_ORDER)}
+POSITION_LABELS = {re.sub(r"[^a-z0-9]", "", name.casefold()): name for name in POSITION_ORDER}
+POSITION_LABELS.update({"number8": "No. 8", "numbereight": "No. 8", "8": "No. 8",
+                        "noeight": "No. 8", "center": "Centre"})
+
 PLAYER_FIELDS = {k: 1 for k in ("name", "rugbypass_url", "rugbypass_verified",
                                   "photo_url", "international", "manual_fields")}
 
@@ -151,16 +158,22 @@ def load_squad(db, path):
     return series, roster, players, official
 
 
+def position_group(value):
+    label = (value or "").strip()
+    key = re.sub(r"[^a-z0-9]", "", label.casefold())
+    return POSITION_LABELS.get(key, label.title() or "Other players")
+
+
 def render_squad(series, roster, players, official, *, timezone):
     # Reuse the match row markup, photo sizes, flags and right-click editor.
     from .match import esc, render_player, source_link
     name = roster.get("name") or roster["_id"]
     groups = {}
     for p in players:
-        group = (p.get("position") or "Other players").strip().title() if official else ""
+        group = position_group(p.get("position")) if official else ""
         groups.setdefault(group, []).append(p)
     body = []
-    for group, members in groups.items():
+    for group, members in sorted(groups.items(), key=lambda item: POSITION_RANK.get(item[0], len(POSITION_ORDER))):
         if group:
             body.append(f"<h3>{esc(group)}</h3>")
         body.append('<ul class="squad-grid">' + "".join(

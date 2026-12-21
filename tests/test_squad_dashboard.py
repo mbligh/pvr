@@ -85,6 +85,19 @@ class SquadDashboardTests(unittest.TestCase):
         self.assertIn(f'href="{OFFICIAL}ambiguous?seasonId=202601"', page)
         self.assertNotIn("players/guessed/", page)
 
+    def test_position_order_is_standard_rugby_order(self):
+        positions = ["full back", "wing", "centre", "fly half", "scrum-half",
+                     "number 8", "flanker", "lock", "hooker", "prop", "no. 8",
+                     None, "utility"]
+        players = [{"name": f"Player {i}", "position": position}
+                   for i, position in enumerate(positions)]
+        page = render_squad(PWR, {"_id": "saracens-women"}, players, True, timezone=TZ)
+        import re
+        self.assertEqual(re.findall(r"<h3>(.*?)</h3>", page),
+                         ["Prop", "Hooker", "Lock", "Flanker", "No. 8",
+                          "Scrum-Half", "Fly-Half", "Centre", "Wing", "Fullback",
+                          "Other players", "Utility"])
+
     def test_manual_photo_clear_and_untrusted_profile(self):
         db = database()
         db.players.find.return_value[0].update(photo_url=None, manual_fields=["photo_url"])
