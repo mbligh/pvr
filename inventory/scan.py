@@ -173,7 +173,7 @@ def identify(path, by_number, linked_releases, *, managed_seasons=None, current_
 
 def probe_video(path, *, binary="ffprobe", execute=subprocess.run, timeout=30):
     cmd = [binary, "-v", "error", "-show_entries",
-           "format=duration,size,bit_rate,format_name:stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,bit_rate,duration,channels",
+           "format=duration,size,bit_rate,format_name:stream=index,codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,bit_rate,duration,channels,profile,sample_rate:stream_disposition=default",
            "-of", "json", str(path)]
     try:
         result = execute(cmd, capture_output=True, text=True,
@@ -228,6 +228,12 @@ def probe_video(path, *, binary="ffprobe", execute=subprocess.run, timeout=30):
                        str(primary.get("bit_rate", "")).isdigit() else None,
         },
         "audio_tracks": len(audio),
+        "audio_streams": [
+            {"codec": stream.get("codec_name"), "profile": stream.get("profile"),
+             "channels": stream.get("channels"), "sample_rate": stream.get("sample_rate"),
+             "default": bool((stream.get("disposition") or {}).get("default"))}
+            for stream in audio
+        ],
         "audio_codecs": sorted({s.get("codec_name") for s in audio
                                 if isinstance(s.get("codec_name"), str)}),
     }

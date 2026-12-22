@@ -1,7 +1,7 @@
 """Safe staged download publication shared by the BBC and RugbyPass adapters.
 
 External tools write only inside a temporary directory beside the requested
-output. Remuxing uses stream copy (no transcoding). Only a probed MKV is
+output. Video is always stream copied; incompatible audio is converted to AAC stereo. Only a probed MKV is
 published using atomic no-overwrite hard-link semantics.
 """
 import os
@@ -113,11 +113,67 @@ def publish_remuxed(destination, *, produce, ffmpeg="ffmpeg", ffprobe="ffprobe",
                      "-c", "copy", "-f", "matroska", str(mkv)], execute=execute)
         if not mkv.is_file() or mkv.is_symlink() or mkv.stat().st_size <= 0:
             raise ValueError("Remux did not produce a nonempty MKV")
-        original = mkv.stat()
-        media = probe(mkv, binary=ffprobe)
-        checked = mkv.stat()
-        if (original.st_ino, original.st_size, original.st_mtime_ns) != (
-                checked.st_ino, checked.st_size, checked.st_mtime_ns):
-            raise ValueError("Staged recording changed while probing")
+        mkv, media = standard_audio(mkv, staging, ffmpeg=ffmpeg, ffprobe=ffprobe,
+                                    execute=execute, probe=probe)
         os.link(mkv, destination, follow_symlinks=False)
         return media
+
+def _verified_media(path, *, ffprobe, probe):
+    if not path.is_file() or path.is_symlink() or path.stat().st_size <= 0:
+        raise ValueError("Expected a regular nonempty staged recording")
+    before = path.stat()
+    media = probe(path, binary=ffprobe)
+    after = path.stat()
+    if (before.st_ino, before.st_size, before.st_mtime_ns) != (
+            after.st_ino, after.st_size, after.st_mtime_ns):
+        raise ValueError("Staged media changed while probing")
+    return media, before
+
+
+def _compatible_audio(track):
+    return (track.get("codec") == "aac" and track.get("profile") == "LC"
+            and track.get("channels") == 2 and str(track.get("sample_rate")) == "48000")
+
+
+def standard_audio(source, staging, *, ffmpeg="ffmpeg", ffprobe="ffprobe",
+                   execute=subprocess.run, probe=probe_video):
+    """Verify and normalize audio in private staging before no-clobber publication.
+
+    Keep all audio tracks, video, subtitles and attachments. Encode only
+    nonconforming audio tracks, leaving existing AAC-LC stereo untouched.
+    """
+    source, staging = pathlib.Path(source), pathlib.Path(staging)
+    media, before = _verified_media(source, ffprobe=ffprobe, probe=probe)
+    tracks = media["audio_streams"]
+    if len(tracks) != media["audio_tracks"]:
+        raise ValueError("Inconsistent audio stream inventory")
+    convert = [i for i, track in enumerate(tracks) if not _compatible_audio(track)]
+    set_default = bool(tracks) and not any(track["default"] for track in tracks)
+    if not convert and not set_default:
+        return source, media
+    target = staging / "standard-audio.mkv"
+    command = [ffmpeg, "-hide_banner", "-loglevel", "error", "-nostdin", "-n",
+               "-i", str(source), "-map", "0", "-map_metadata", "0",
+               "-map_chapters", "0", "-c", "copy"]
+    for i in convert:
+        command.extend([f"-c:a:{i}", "aac", f"-profile:a:{i}", "aac_low",
+                        f"-ac:a:{i}", "2", f"-ar:a:{i}", "48000",
+                        f"-b:a:{i}", "192k"])
+    if set_default:
+        command.extend(["-disposition:a:0", "+default"])
+    command.append(str(target))
+    run_checked(command, execute=execute, capture_diagnostics=True)
+    result, _ = _verified_media(target, ffprobe=ffprobe, probe=probe)
+    after = source.stat()
+    if (before.st_ino, before.st_size, before.st_mtime_ns) != (
+            after.st_ino, after.st_size, after.st_mtime_ns):
+        raise ValueError("Original staged media changed during audio conversion")
+    output_tracks = result["audio_streams"]
+    if (len(output_tracks) != len(tracks) or result["audio_tracks"] != len(tracks)
+            or not all(_compatible_audio(track) for track in output_tracks)
+            or not any(track["default"] for track in output_tracks)
+            or any(media["video"].get(key) != result["video"].get(key)
+                   for key in ("codec", "width", "height"))
+            or abs(result["duration_seconds"] - media["duration_seconds"]) > 2):
+        raise ValueError("Audio conversion output failed media verification")
+    return target, result

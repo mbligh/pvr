@@ -20,6 +20,7 @@ import tempfile
 
 from downloaders import transfernow
 from inventory.scan import probe_video
+from downloaders.staged import standard_audio
 
 SOURCE_URI = re.compile(r"^reddit-teletz:([A-Za-z0-9]{8,64})$")
 EXTENSIONS = {".mkv", ".mp4", ".mov", ".m4v", ".ts", ".webm"}
@@ -200,14 +201,8 @@ def download(uri, url, destination, *, ffprobe="ffprobe", ffmpeg="ffmpeg",
                     raise ValueError("ffmpeg remux failed: " + result.stderr[-400:])
             else:
                 candidate = source
-            if not candidate.is_file() or candidate.is_symlink():
-                raise ValueError("Remux did not produce a regular media file")
-            before = candidate.stat()
-            media = probe(candidate, binary=ffprobe)
-            after = candidate.stat()
-            if (before.st_size, before.st_mtime_ns, before.st_ino) != (
-                    after.st_size, after.st_mtime_ns, after.st_ino):
-                raise ValueError("Media changed during verification")
+            candidate, media = standard_audio(candidate, tmp, ffmpeg=ffmpeg,
+                                              ffprobe=ffprobe, execute=execute, probe=probe)
             # Atomic, no-clobber publish on the same filesystem.
             os.link(candidate, final, follow_symlinks=False)
         # Once the final file has been safely published, the cache is no

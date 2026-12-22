@@ -31,7 +31,7 @@ EPISODE = {
 MEDIA = {
     "duration_seconds": 7300.25,
     "video": {"height": 1080, "fps": 50.0, "codec": "h264"},
-    "audio_tracks": 1,
+    "audio_tracks": 1, "audio_streams": [{"codec": "aac", "profile": "LC", "channels": 2, "sample_rate": "48000", "default": True}],
 }
 
 

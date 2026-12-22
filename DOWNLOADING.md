@@ -10,6 +10,20 @@ This is the **single-release adapter**, separate from `acquire_rugby`
 which performs multi-provider selection and canonical filing. This command
 does not generate NFOs, overwrite published media, or clean up alternatives.
 
+## Standard audio for new downloads
+
+All PVR download providers (YouTube, BBC, RugbyPass, Rugby24 and Formula 1
+TransferNow) standardize each audio stream to AAC-LC stereo, 48 kHz,
+192 kbps for converted tracks. Compatible AAC-LC stereo 48 kHz tracks
+are stream-copied at their existing bitrate; if there is no default audio
+track, the first is marked default. Multiple commentary tracks remain
+separate. Surround sound is downmixed to stereo; video is never re-encoded
+by this step. Other streams in the staged MKV are stream-copied. Conversion
+and verification happen before publication, with failed conversions treated
+as download failures. No pre-existing library or incoming recording is
+converted automatically. This standardizes playback compatibility, not
+volume or silence detection.
+
 ## Prerequisites
 
 On `slagg`, use the existing `~/.mongodb/pvr` MongoDB URI (or the
@@ -25,7 +39,7 @@ command -v ffmpeg
 command -v ffprobe
 ```
 
-`yt-dlp` performs the media fetch. FFmpeg is needed for merging/remuxing;
+`yt-dlp` performs the media fetch. FFmpeg is needed for merging/remuxing and audio conversion;
 `ffprobe` verifies the completed recording.
 
 **System downloader configuration:** This adapter deliberately does **not**
@@ -67,8 +81,8 @@ is requested as `fhd,hd`. RugbyPass invokes the existing authenticated
 `~/tools/video/rugbypass` with a temporary `--output` path and
 `--no-fixture-nfo` to avoid legacy fixture filing.
 
-Both adapters stage an MP4 in a temporary directory, remux into MKV using
-`ffmpeg -c copy` (no transcoding), verify with `ffprobe`, then publish
+Both adapters stage an MP4 in a temporary directory, remux into MKV,
+standardize and verify the audio as described below, then publish
 using an atomic no-clobber hard link. Temporary output is removed whether
 the download succeeds or fails. Errors from these third-party tools are
 summarized without exposing private token-bearing diagnostic URLs.

@@ -242,6 +242,8 @@ large transfers at the default candidate limit.
 
 ## Source adapters
 
+All new downloads, including F1, use the shared staged AAC-LC stereo audio standardization policy in [DOWNLOADING.md](DOWNLOADING.md) before they enter inventory and selection. Video is stream-copied, not transcoded.
+
 - **BBC**: `downloaders/bbc.py` calls `get_iplayer --pid` with an isolated
   per-download profile and an explicit temporary output directory. It asks
   for `fhd,hd` quality and avoids the host's existing `get_iplayer`

@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 
 from inventory.scan import probe_video
+from downloaders.staged import standard_audio
 
 YOUTUBE_ID = re.compile(r"^youtube:([A-Za-z0-9_-]{11})$")
 
@@ -21,7 +22,7 @@ def youtube_id(uri):
     return match.group(1)
 
 
-def download(uri, destination, *, yt_dlp="yt-dlp", ffprobe="ffprobe",
+def download(uri, destination, *, yt_dlp="yt-dlp", ffprobe="ffprobe", ffmpeg="ffmpeg",
              execute=subprocess.run, probe=probe_video, ignore_archive=False):
     """Return verified media data, or fail without publishing incomplete media.
 
@@ -31,11 +32,11 @@ def download(uri, destination, *, yt_dlp="yt-dlp", ffprobe="ffprobe",
     """
     video_id = youtube_id(uri)
     return download_url(f"https://www.youtube.com/watch?v={video_id}", destination,
-                        yt_dlp=yt_dlp, ffprobe=ffprobe, execute=execute, probe=probe,
+                        yt_dlp=yt_dlp, ffprobe=ffprobe, ffmpeg=ffmpeg, execute=execute, probe=probe,
                         ignore_archive=ignore_archive)
 
 
-def download_url(url, destination, *, yt_dlp="yt-dlp", ffprobe="ffprobe",
+def download_url(url, destination, *, yt_dlp="yt-dlp", ffprobe="ffprobe", ffmpeg="ffmpeg",
                  referer=None, execute=subprocess.run, probe=probe_video, ignore_archive=False):
     """Stage and atomically publish yt-dlp media from a validated provider URL."""
     destination = pathlib.Path(destination)
@@ -71,12 +72,8 @@ def download_url(url, destination, *, yt_dlp="yt-dlp", ffprobe="ffprobe",
             raise ValueError(f"yt-dlp did not produce the expected MKV: {target}")
         if target.stat().st_size <= 0:
             raise ValueError("yt-dlp produced an empty recording")
-        before = target.stat()
-        media = probe(target, binary=ffprobe)
-        after = target.stat()
-        if (before.st_size, before.st_mtime_ns, before.st_ino) != (
-                after.st_size, after.st_mtime_ns, after.st_ino):
-            raise ValueError("Staged file changed while verifying")
+        target, media = standard_audio(target, stage, ffmpeg=ffmpeg, ffprobe=ffprobe,
+                                       execute=execute, probe=probe)
         # os.link is an atomic, no-overwrite publication on the same
         # filesystem. It cannot overwrite an existing destination, even
         # if another job creates the path after the preflight check.

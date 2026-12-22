@@ -211,7 +211,7 @@ def _run_unlocked(database, uri, destination, *, apply=False, allow_existing_epi
         elif checked["adapter"] == "rugby24":
             media = rugby24_downloader(
                 uri, checked["source_url"], checked["destination"],
-                yt_dlp=yt_dlp, ffprobe=ffprobe, referer=checked["source_page"],
+                yt_dlp=yt_dlp, ffprobe=ffprobe, ffmpeg=ffmpeg, referer=checked["source_page"],
                 **({"ignore_archive": True} if redownload else {}))
         elif checked["adapter"] == "bbc":
             media = bbc_downloader(
@@ -223,7 +223,7 @@ def _run_unlocked(database, uri, destination, *, apply=False, allow_existing_epi
                 ffmpeg=ffmpeg, ffprobe=ffprobe)
         else:
             media = downloader(uri, checked["destination"], yt_dlp=yt_dlp,
-                               ffprobe=ffprobe, **({"ignore_archive": True} if redownload else {}))
+                               ffprobe=ffprobe, ffmpeg=ffmpeg, **({"ignore_archive": True} if redownload else {}))
         file_id = register(database, checked, media)
         finished = dt.datetime.now(dt.timezone.utc)
         database.jobs.update_one({"_id": job_id}, {

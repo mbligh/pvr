@@ -7,7 +7,8 @@ from types import SimpleNamespace
 from downloaders import bbc, rugbypass
 
 
-MEDIA = {"duration_seconds": 7200, "video": {"height": 1080, "fps": 50}}
+MEDIA = {"duration_seconds": 7200, "video": {"height": 1080, "fps": 50},
+         "audio_tracks": 1, "audio_streams": [{"codec": "aac", "profile": "LC", "channels": 2, "sample_rate": "48000", "default": True}]}
 
 
 class SourceDownloaderTests(unittest.TestCase):

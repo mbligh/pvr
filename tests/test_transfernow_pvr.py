@@ -22,7 +22,7 @@ RELEASE = {"_id": URI, "uri": URI, "source": "reddit-teletz",
            "id": "20261121rg0NQzAH", "episode_id": EP_ID,
            "title": "Las Vegas Grand Prix - Qualifying - Sky 1080p",
            "metadata": {"url": URL, "commentary": "sky", "height": 1080}}
-MEDIA = {"duration_seconds": 4200, "video": {"height": 1080}, "audio_tracks": 1}
+MEDIA = {"duration_seconds": 4200, "video": {"height": 1080}, "audio_tracks": 1, "audio_streams": [{"codec": "aac", "profile": "LC", "channels": 2, "sample_rate": "48000", "default": True}]}
 
 
 def verified_info(name="video.mkv"):

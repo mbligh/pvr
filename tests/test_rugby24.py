@@ -603,7 +603,8 @@ class DownloaderTests(unittest.TestCase):
             target = pathlib.Path(cmd[cmd.index("--output") + 1].replace("%(ext)s", "mkv"))
             target.write_bytes(b"mkv bytes")
             return subprocess.CompletedProcess(cmd, 0, "", "")
-        media = {"duration_seconds": 7000, "video": {"height": 720, "fps": 25}}
+        media = {"duration_seconds": 7000, "video": {"height": 720, "fps": 25},
+                 "audio_tracks": 1, "audio_streams": [{"codec": "aac", "profile": "LC", "channels": 2, "sample_rate": "48000", "default": True}]}
         result = rugby24.download(
             self.uri, self.embed, self.target, referer=self.page,
             execute=execute, probe=lambda path, *, binary: media)
