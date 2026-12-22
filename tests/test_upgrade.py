@@ -43,17 +43,54 @@ class UpgradeTests(unittest.TestCase):
                 "size_bytes": st.st_size, "mtime_ns": st.st_mtime_ns,
                 "media": {"duration_seconds": 7200, "video": {"height": 1080, "fps": fps}}}
 
-    def plan(self, records=None, recent=None, budget=3):
+    def plan(self, records=None, recent=None, budget=3, **kwargs):
         return plan_upgrade({"episode_id": "fixture"}, self.target, self.nfo,
                             [self.old, self.new] if records is None else records,
                             [self.release], recent or set(), self.incoming, budget,
                             validate_release=validate_release, incoming_path=incoming_path,
-                            source_order=SOURCE_ORDER)
+                            source_order=SOURCE_ORDER, **kwargs)
 
     def execute(self, row=None):
         return compare_and_upgrade(self.db, row or self.plan(), hostname="slagg",
                                    sports_root=self.sports, incoming_root=self.incoming,
                                    probe=lambda *a, **kw: self.new["media"])
+
+    def repair_candidate(self, audio_tracks=1):
+        self.old["release_uri"] = self.release["_id"]
+        self.old["media"]["video"]["fps"] = 50
+        row = self.plan(recent={self.release["_id"]}, redownload=True, sources=("rugby24",))
+        self.assertEqual(row["action"], "redownload")
+        self.assertEqual(row["downloads"][0]["source_uri"], self.release["_id"])
+        self.assertEqual(row["candidate_file_ids"], [])
+        self.source = pathlib.Path(row["downloads"][0]["incoming"])
+        self.new = self.record(self.source, b"new", 25, self.release["_id"])
+        self.new["media"]["audio_tracks"] = audio_tracks
+        self.db.files.find.return_value = [self.old, self.new]
+        return row
+
+    def test_redownload_replaces_same_release_despite_lower_quality(self):
+        row = self.repair_candidate()
+        self.assertEqual(self.plan()["action"], "skip")  # never automatically promote
+        self.assertEqual(self.execute(row)["status"], "redownloaded")
+        self.assertEqual(self.target.read_bytes(), b"new")
+        self.assertEqual(self.nfo.read_text(), "existing sidecar")
+        self.assertFalse(self.source.exists())
+        self.assertFalse(any(p.exists() for p in recovery_paths(self.target)))
+
+    def test_redownload_without_audio_leaves_original(self):
+        row = self.repair_candidate(audio_tracks=0)
+        with self.assertRaisesRegex(ValueError, "audio track"):
+            self.execute(row)
+        self.assertEqual(self.target.read_bytes(), b"original media")
+        self.db.files.replace_one.assert_not_called()
+
+    def test_redownload_rejects_changed_incumbent(self):
+        row = self.repair_candidate()
+        self.old = self.record(self.target, b"changed original", 50, self.release["_id"])
+        self.db.files.find.return_value = [self.old, self.new]
+        with self.assertRaisesRegex(ValueError, "changed since"):
+            self.execute(row)
+        self.assertEqual(self.target.read_bytes(), b"changed original")
 
     def test_unseen_release_planned_once_and_cooldown_respected(self):
         self.source.unlink()

@@ -74,6 +74,13 @@ class YoutubeAdapterTests(unittest.TestCase):
                          b"valid fake media from a known video")
         self.assertEqual(list(self.directory.iterdir()), [self.destination])
 
+    def test_redownload_ignores_download_archive(self):
+        def execute(command, **kwargs):
+            self.assertIn("--no-download-archive", command)
+            return self.execute(command, **kwargs)
+        youtube.download(URI, self.destination, execute=execute,
+                         probe=self.probe, ignore_archive=True)
+
     def test_refuses_existing_destination(self):
         self.destination.write_bytes(b"original")
         with self.assertRaises(FileExistsError):
@@ -251,6 +258,15 @@ class AtlasDownloaderTests(unittest.TestCase):
             self.assertEqual(len(notice.getvalue().splitlines()), 1)
             self.run_cli(apply=True)
             self.assertEqual(len(notice.getvalue().splitlines()), 1)
+
+    def test_redownload_passes_archive_override_to_adapter(self):
+        def save(uri, destination, **kwargs):
+            self.assertTrue(kwargs["ignore_archive"])
+            pathlib.Path(destination).write_bytes(b"downloaded video")
+            return MEDIA
+        result = self.run_cli(apply=True, downloader=save, redownload=True,
+                              allow_existing_episode=True)
+        self.assertEqual(result["status"], "downloaded")
 
     def test_apply_records_file_and_successful_job(self):
         def save(uri, destination, **kwargs):

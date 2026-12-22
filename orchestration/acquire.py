@@ -168,7 +168,7 @@ def planning_rows(database, *, sports_root="/data/sports",
                   round_no=None, episode_number=None,
                   min_age_hours=0, retry_after_hours=6, hostname=None,
                   max_candidates=3, sources=None, series_id=SERIES_ID,
-                  now=None):
+                  now=None, redownload=False):
     """Return (rows, counts) for due rugby episodes; no writes/downloads.
 
     Rows may request 'file', 'download_then_file',
@@ -205,7 +205,11 @@ def planning_rows(database, *, sports_root="/data/sports",
         if episode_number < 1:
             raise ValueError("Rugby episode must be positive")
         query["episode"] = episode_number
+    if redownload and (season is None or episode_number is None):
+        raise ValueError("Redownload requires an exact season and episode")
     episodes = list(database.episodes.find(query))
+    if redownload and len(episodes) != 1:
+        raise ValueError("Redownload requires exactly one matched fixture")
     episodes.sort(key=lambda ep: (
         aware(ep.get("scheduled")) or dt.datetime.min.replace(tzinfo=dt.timezone.utc),
         ep.get("_id", "")), reverse=True)
@@ -223,7 +227,7 @@ def planning_rows(database, *, sports_root="/data/sports",
         "episode_id": {"$in": ids}, "source": {"$in": list(sources)},
     }))
     releases = latest_rugbypass(releases)
-    recent_jobs, terminal_jobs = download_blocks(
+    recent_jobs, terminal_jobs = (set(), set()) if redownload else download_blocks(
         database, releases, hostname, now, retry_after_hours)
     by_episode = {}
     for release in releases:
@@ -258,7 +262,10 @@ def planning_rows(database, *, sports_root="/data/sports",
                 base, destination, nfo, existing, by_episode.get(eid, []),
                 recent_jobs, incoming_root, max_candidates,
                 validate_release=validate_release, incoming_path=incoming_path,
-                source_order=SOURCE_ORDER))
+                source_order=SOURCE_ORDER, redownload=redownload, sources=sources))
+            continue
+        if redownload:
+            skip("no_verified_canonical_recording")
             continue
         published = local_published(existing, sports_root)
         if published:

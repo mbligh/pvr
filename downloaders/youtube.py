@@ -22,7 +22,7 @@ def youtube_id(uri):
 
 
 def download(uri, destination, *, yt_dlp="yt-dlp", ffprobe="ffprobe",
-             execute=subprocess.run, probe=probe_video):
+             execute=subprocess.run, probe=probe_video, ignore_archive=False):
     """Return verified media data, or fail without publishing incomplete media.
 
     The output template is deliberately under a temporary directory on the
@@ -31,11 +31,12 @@ def download(uri, destination, *, yt_dlp="yt-dlp", ffprobe="ffprobe",
     """
     video_id = youtube_id(uri)
     return download_url(f"https://www.youtube.com/watch?v={video_id}", destination,
-                        yt_dlp=yt_dlp, ffprobe=ffprobe, execute=execute, probe=probe)
+                        yt_dlp=yt_dlp, ffprobe=ffprobe, execute=execute, probe=probe,
+                        ignore_archive=ignore_archive)
 
 
 def download_url(url, destination, *, yt_dlp="yt-dlp", ffprobe="ffprobe",
-                 referer=None, execute=subprocess.run, probe=probe_video):
+                 referer=None, execute=subprocess.run, probe=probe_video, ignore_archive=False):
     """Stage and atomically publish yt-dlp media from a validated provider URL."""
     destination = pathlib.Path(destination)
     if not destination.is_absolute() or destination.suffix.lower() != ".mkv":
@@ -58,6 +59,8 @@ def download_url(url, destination, *, yt_dlp="yt-dlp", ffprobe="ffprobe",
             "--output", str(stage / "recording.%(ext)s"),
             url,
         ]
+        if ignore_archive:
+            command[-1:-1] = ["--no-download-archive"]
         if referer:
             command[-1:-1] = ["--referer", referer]
         result = execute(command, capture_output=True, text=True, check=False)

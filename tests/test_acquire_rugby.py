@@ -89,6 +89,37 @@ class AcquisitionTests(unittest.TestCase):
                 "preferred_path": str(self.incoming / "pvr-A1BcD2EfG3H.mkv")
             }, **kwargs)
 
+    def test_redownload_scopes_and_uses_fresh_original_release(self):
+        installed = self.sports / EP["nfo_path"]
+        self.record(installed.with_suffix(".mkv"))
+        installed.write_text(EP["nfo"])
+        self.record(self.incoming / "pvr-A1BcD2EfG3H.mkv")
+        self.releases.append(dict(RELEASE, _id="bbc:l0059713", source="bbc"))
+        self.db.jobs.find.side_effect = AssertionError("must bypass retry history")
+        row = self.rows(season=2025, episode_number=101, redownload=True)[0]
+        self.assertEqual(row["action"], "redownload")
+        self.assertEqual(row["downloads"][0]["source_uri"], URI)
+        self.assertEqual(row["candidate_file_ids"], [])
+        self.assertTrue(pathlib.Path(row["downloads"][0]["incoming"]).name.startswith(".pvr-redownload-"))
+        downloaded = MagicMock(return_value={"status": "downloaded"})
+        with unittest.mock.patch.object(CLI, "compare_and_upgrade",
+                                        return_value={"status": "redownloaded"}) as swap:
+            result = self.run_cli(apply=True, downloader=downloaded, season=2025,
+                                  episode_number=101, redownload=True)
+        self.assertEqual(result["redownloaded"], 1)
+        self.assertTrue(downloaded.call_args.kwargs["redownload"])
+        self.assertEqual(downloaded.call_args.args[1], URI)
+        self.assertEqual(swap.call_args.args[1]["downloads"][0]["incoming"],
+                         downloaded.call_args.args[2])
+
+    def test_redownload_requires_exact_target_and_existing_recording(self):
+        with self.assertRaisesRegex(ValueError, "--redownload requires"):
+            self.run_cli(redownload=True)
+        row = self.rows(season=2025, episode_number=101, redownload=True)[0]
+        self.assertEqual(row["reason"], "no_verified_canonical_recording")
+        report = self.run_cli(season=2025, episode_number=101, redownload=True, apply=True)
+        self.assertEqual(report["failed"], 1)
+
     def test_round_episode_and_season_filters(self):
         self.rows(season=2025, round_no=1, episode_number=101)
         self.db.episodes.find.assert_called_with({

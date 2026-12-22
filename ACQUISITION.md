@@ -356,6 +356,19 @@ and age-grade titles are excluded. The existing Rugby24 downloader is reused.
 ./run_rugby --series Rugby_Mens_6N --source rugby24 --apply
 ```
 
+## Manually redownload a defective rugby recording
+
+Preview an exact episode (no DB writes or downloads), then add `--apply`:
+
+```sh
+./acquire_rugby --series Rugby_Womens_PWR --season 2026 --episode 503 --redownload
+./acquire_rugby --series Rugby_Womens_PWR --season 2026 --episode 503 --redownload --apply
+```
+
+This mode requires one installed, verified canonical MKV/NFO and one exact season/episode. It downloads a fresh copy from an already-indexed, ready release, preferring the original release or a unique current release from the original provider. Use `--source bbc` (or another supported source) to select a different provider explicitly; ambiguous releases are rejected. Previous downloads, comparisons, cooldowns and terminal download failures do not block a manual attempt; yt-dlp's download archive is also disabled for it. Normal provider and episode locks, source availability, free-space checks and minimum media thresholds remain in force. No existing incoming copy is reused.
+
+The fresh copy must meet the minimum video thresholds and contain an audio stream (not a guarantee of audible sound). It replaces the old recording even if its relative quality is lower. The original is retained until a verified replacement and inventory update succeed; the existing NFO is preserved. Failed fresh copies are excluded from automatic selection, and interrupted swaps retain recovery files for manual reconciliation. The CLI reports `redownloaded` on success.
+
 ## Automatic rugby upgrades
 
 The shared acquisition queue prioritizes missing fixtures, then checks installed canonical MKVs (including historical fixtures in the existing 2025+ scope) for previously uncompared indexed releases. The incumbent consumes one candidate slot. Candidates are downloaded and verified using existing provider locks and quality rules, including BBC-over-YouTube; ties keep the original. Previously compared or replaced releases are not automatically reopened by this policy change. Rejected files remain in incoming with comparison metadata so they are not repeatedly downloaded. A hidden same-directory original and staged verified replacement protect the canonical video; the NFO is unchanged. Atlas upgrade jobs record comparisons and original provenance. A failed or interrupted swap retains recovery copies and blocks further upgrades of that episode pending manual reconciliation. Noncanonical, ambiguous or unverified library files are not automatically replaced. F1 uses the shared safe replacement mechanism with commentary preference and its own media thresholds.

@@ -10,9 +10,10 @@ import stat
 MIN_HEIGHT = 720
 MIN_DURATION_SECONDS = 3600
 PREFERRED_FPS = 47.0
+REDOWNLOAD_PREFIX = ".pvr-redownload-"
 
 
-def evaluate_file(record, *, min_duration_seconds=MIN_DURATION_SECONDS):
+def evaluate_file(record, *, min_duration_seconds=MIN_DURATION_SECONDS, allow_redownload=False):
     """Classify one Atlas file against local presence and quality thresholds.
 
     An unchanged, regular local file and usable ffprobe metadata are required.
@@ -30,6 +31,11 @@ def evaluate_file(record, *, min_duration_seconds=MIN_DURATION_SECONDS):
     path = record.get("path")
     if not isinstance(path, str) or not pathlib.Path(path).is_absolute():
         result["reason"] = "invalid_path"
+        return result
+    # Failed/manual repairs are quarantined from automatic selection and
+    # cleanup. Only the explicit repair worker can promote a fresh copy.
+    if pathlib.Path(path).name.startswith(REDOWNLOAD_PREFIX) and not allow_redownload:
+        result["reason"] = "redownload_only"
         return result
     try:
         info = os.lstat(path)

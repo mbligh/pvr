@@ -50,7 +50,7 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
         max_candidates=3, sources=None,
         yt_dlp="yt-dlp", get_iplayer="get_iplayer",
         rugbypass="~/tools/video/rugbypass", ffmpeg="ffmpeg",
-        ffprobe="ffprobe", show_skipped=False,
+        ffprobe="ffprobe", show_skipped=False, redownload=False,
         downloader=download_release.run, filer=file_recording.run,
         selector=select_episode, stream=sys.stdout,
         summary_stream=sys.stderr, now=None):
@@ -58,6 +58,9 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
         raise ValueError("--limit must be 1..100 and --max-candidates 1..5")
     if min_age_hours < 0 or retry_after_hours < 0:
         raise ValueError("Negative age/retry delay")
+    if redownload and (series_id is None or season is None or episode_number is None
+                       or limit != 1):
+        raise ValueError("--redownload requires one series, --season, --episode and --limit 1")
     hostname = host_name(hostname)
     if series_id is not None and series_id not in RUGBY_SERIES:
         raise ValueError("Unsupported acquisition series")
@@ -86,7 +89,8 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
                 episode_number=episode_number, series_id=name,
                 hostname=hostname, min_age_hours=min_age_hours,
                 retry_after_hours=retry_after_hours,
-                max_candidates=max_candidates, sources=eligible_sources, now=now)
+                max_candidates=max_candidates, sources=eligible_sources, now=now,
+                redownload=redownload)
             rows.extend(dict(row, series_id=name) for row in planned)
             info["fixtures"] += counts["fixtures"]
             info["due"] += counts["due"]
@@ -98,10 +102,14 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
         actionable = [r for r in rows if r["action"] != "skip"]
         count = 0
         totals = {"filed": 0, "downloaded": 0, "failed": 0, "skipped_on_apply": 0,
-                  "upgraded": 0, "not_better": 0}
+                  "upgraded": 0, "not_better": 0, "redownloaded": 0}
+        if redownload and not actionable:
+            totals["failed"] += 1
+            if not rows:
+                print("Selected episode is not due for redownload", file=summary_stream)
         for row in rows:
             if row["action"] == "skip":
-                if show_skipped:
+                if show_skipped or redownload:
                     print(json.dumps(dict(row, mode="preview"), sort_keys=True), file=stream)
                 continue
             if count >= limit:
@@ -124,11 +132,13 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
                         max_candidates=max_candidates,
                         sources=tuple(source for source in sources
                                       if source in sources_for(row["series_id"])),
-                        now=now)
+                        now=now, redownload=redownload)
                     latest = next((item for item in fresh_rows
                                    if item["episode_id"] == row["episode_id"]), None)
                     if latest is None or latest["action"] == "skip":
                         totals["skipped_on_apply"] += 1
+                        if redownload:
+                            totals["failed"] += 1
                         print(json.dumps(dict(row, mode="apply", status="deferred",
                                               reason="episode_no_longer_actionable"),
                                          sort_keys=True), file=stream)
@@ -137,7 +147,7 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
                     count += 1
                     try:
                         downloads = (
-                            row["downloads"] if row["action"] in ("upgrade", "download_candidates_then_file")
+                            row["downloads"] if row["action"] in ("upgrade", "redownload", "download_candidates_then_file")
                             else [{"source_uri": row["source_uri"], "incoming": row["incoming"]}]
                             if row["action"] == "download_then_file" else []
                         )
@@ -149,7 +159,8 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
                                 get_iplayer=get_iplayer, rugbypass=rugbypass,
                                 ffmpeg=ffmpeg, ffprobe=ffprobe,
                                 allow_existing_episode=True,
-                                apply=True, output=io.StringIO())
+                                apply=True, output=io.StringIO(),
+                                **({"redownload": True} if redownload else {}))
                             if result["status"] != "downloaded":
                                 totals["skipped_on_apply"] += 1
                                 totals["failed"] += 1  # incomplete source comparison must exit nonzero
@@ -164,7 +175,7 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
                         if incomplete:
                             # Do not file based on only some of the remote candidates.
                             break
-                        if row["action"] == "upgrade":
+                        if row["action"] in ("upgrade", "redownload"):
                             result = compare_and_upgrade(
                                 database, row, hostname=hostname, sports_root=sports_root,
                                 incoming_root=incoming_root, ffprobe=ffprobe)
@@ -220,6 +231,8 @@ def run(database, *, apply=False, limit=1, season=None, round_no=None,
                                       reason="episode_busy"),
                                  sort_keys=True), file=stream)
                 continue
+        if apply and redownload and not totals["redownloaded"] and not totals["failed"]:
+            totals["failed"] += 1
         report = {
             "mode": "apply" if apply else "preview", "series": series_id,
             "host": hostname, "season": season, "limit": limit,
@@ -263,6 +276,8 @@ def main(argv=None):
                         help="Optional minimum age after kickoff (default 0h)")
     parser.add_argument("--retry-after-hours", type=float, default=6)
     parser.add_argument("--show-skipped", action="store_true")
+    parser.add_argument("--redownload", action="store_true",
+                        help="Repair one installed episode with a fresh eligible download, ignoring history and relative quality")
     parser.add_argument("--yt-dlp", default="yt-dlp")
     parser.add_argument("--get-iplayer", default="get_iplayer")
     parser.add_argument("--rugbypass", default="~/tools/video/rugbypass")
@@ -280,6 +295,9 @@ def main(argv=None):
             (args.round_no is not None and not 1 <= args.round_no <= 99) or
             (args.episode_number is not None and args.episode_number < 1)):
         parser.error("Invalid limit/candidate count/season/round/episode")
+    if args.redownload and (args.all_series or args.season is None
+                            or args.episode_number is None or args.limit != 1):
+        parser.error("--redownload requires one series, --season, --episode and --limit 1")
     uri = os.environ.get("MONGODB_URI")
     if not uri:
         try:
@@ -305,7 +323,7 @@ def main(argv=None):
                 retry_after_hours=args.retry_after_hours,
                 yt_dlp=args.yt_dlp, get_iplayer=args.get_iplayer,
                 rugbypass=args.rugbypass, ffmpeg=args.ffmpeg,
-                ffprobe=args.ffprobe, show_skipped=args.show_skipped)
+                ffprobe=args.ffprobe, show_skipped=args.show_skipped, redownload=args.redownload)
     except Exception as exc:
         print(f"PVR acquisition: {exc}", file=sys.stderr)
         return 1
