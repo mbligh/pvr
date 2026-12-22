@@ -15,6 +15,10 @@ Run `./import_rugby_crew` to preview referee/commentary enrichment from official
 match pages and ICDb, or `./import_rugby_crew --apply` to update existing Atlas
 episodes. See [RUGBY_CREW.md](RUGBY_CREW.md).
 
+## Force redownload episode
+
+./acquire_rugby --series Rugby_Womens_PWR --season 2026 --episode 503 --redownload --apply
+
 ## Remove sports episode screenshots from Jellyfin
 
 Disable Screen Grabber (and any unwanted episode image fetchers) in the Sports library first. Create an administrative API key under Jellyfin Dashboard → API Keys. On the server, run:
